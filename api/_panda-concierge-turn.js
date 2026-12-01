@@ -4,7 +4,7 @@ const MORE = /^(?:please\s+)?(?:more(?:\s+(?:places|options|restaurants|bars|pub
 const MODIFIER = /\b(?:tomorrow|tonight|today|instead|rather|at \d|after \d|before \d|for (?:two|three|four|\d+))\b/i;
 const VENUE = /\b(?:restaurants?|dinner|lunch|brunch|breakfast|pubs?|bars?|cocktails?|sushi|pizza|italian|french|indian|thai|new openings?)\b/i;
 const compact = value => String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 1200);
-export const CONCIERGE_RESULT_LIMIT = 15;
+export const CONCIERGE_RESULT_LIMIT = 10;
 export function conciergeVenuePage(venues = []) {
   const unique = new Map();
   for (const venue of venues) if (venue?.id && !unique.has(venue.id)) unique.set(venue.id, venue);
@@ -94,7 +94,7 @@ export function conciergeInstruction(turn, context, now) {
   const window = conciergeTimeWindow(turn.searchText, context, now);
   return [
     'Be a positive, thoughtful, naturally witty British life concierge, not a search form or a hospitality-only bot. Reply to casual conversation without searching; support everyday conversation and ideas beyond hospitality. Never force banter or use a gendered title.',
-    'For ordinary discovery, return up to fifteen verified venue cards per batch and at most one useful, short follow-up when needed. Fifteen is a batch size, not a limit on continued browsing. Preserve the customer’s area, cuisine, budget and date across follow-ups; do not ask again for known details.',
+    'For ordinary discovery, return up to ten verified venue cards per batch and at most one useful, short follow-up when needed. Ten is a batch size, not a limit on continued browsing. Preserve the customer’s area, cuisine, budget and date across follow-ups; do not ask again for known details.',
     'Venue results are displayed as separate cards. When suggesting venues, write only a short, natural introduction tailored to the request, such as “Here are a few Italian places nearby.” Do not write a numbered or bulleted venue list, venue names, ratings, prices, addresses or duplicate descriptions in the chat reply. Let the cards carry those details. Do not add Markdown formatting. Still answer specific factual questions and booking questions directly; this rule must not hide actual availability times, necessary cautions or confirmation details.',
     `Request-local interpreted time window: ${JSON.stringify(window)}. This is a requested time, NOT evidence of availability or kitchen service.`,
     'Never equate venue closing time with the kitchen closing time. For late dinner, explain that kitchen service needs confirmation unless a provider explicitly verifies dining at the requested time.',

@@ -10,6 +10,7 @@ const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
 
 export default async function handler(req, res) {
   if (applyGuard(req, res, { methods: ['GET', 'OPTIONS'], limit: true })) return;
+  res.setHeader('Cache-Control', 'private, no-store');
 
   const name = typeof req.query.name === 'string' ? req.query.name : '';
   const requestedMax = Number.parseInt(String(req.query.max || '800'), 10) || 800;
@@ -36,9 +37,9 @@ export default async function handler(req, res) {
       return;
     }
     const url =
-      `https://places.googleapis.com/v1/${name}/media` +
-      `?maxWidthPx=${max}&maxHeightPx=${max}&key=${MAPS_KEY}`;
-    const r = await fetchPhoto(url, undefined, { retries: 0 });
+      `https://places.googleapis.com/v1/${encodeURI(name)}/media` +
+      `?maxWidthPx=${max}&maxHeightPx=${max}`;
+    const r = await fetchPhoto(url, { headers: { 'X-Goog-Api-Key': MAPS_KEY } }, { retries: 0 });
     if (!r.ok) {
       const limited = r.status === 429;
       res.status(limited ? 429 : 503).json({
@@ -49,7 +50,6 @@ export default async function handler(req, res) {
     }
     const buf = Buffer.from(await r.arrayBuffer());
     res.setHeader('Content-Type', r.headers.get('content-type') || 'image/jpeg');
-    res.setHeader('Cache-Control', 'private, no-store');
     res.status(200).send(buf);
   } catch (err) {
     res.status(503).json({ error: 'Google photo delivery is temporarily unavailable.' });
