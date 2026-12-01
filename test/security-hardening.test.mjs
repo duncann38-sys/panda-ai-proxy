@@ -50,17 +50,17 @@ test('every low-level Places and Routes call is budgeted before provider fetch',
   assert.match(venueLive, /process\.env\.PANDA_DAILY_ROUTES_LIMIT/);
 });
 
-test('photo metadata requests use memory and shared caches before Google', async () => {
+test('photo metadata is fetched on demand and photo media is never cached', async () => {
   const [venuePhotos, placePhoto] = await Promise.all([
     readApi('_venue-photos.js'),
     readApi('place-photo.js'),
   ]);
-  assert.match(venuePhotos, /if \(!refresh && cached && cached\.expiresAt > Date\.now\(\)\) return cached\.photos/);
-  assert.match(venuePhotos, /const shared = await readSharedVenuePhotos\(placeId\)/);
-  assert.match(venuePhotos, /await writeSharedVenuePhotos\(placeId, photos\)/);
+  assert.doesNotMatch(venuePhotos, /venue_photo_cache_v1|photoCache|inFlightPhotos/);
+  assert.match(venuePhotos, /let photos = await getVenuePhotos\(placeId\)/);
   assert.match(venuePhotos, /process\.env\.PANDA_DAILY_PLACES_LIMIT/);
   assert.match(venuePhotos, /process\.env\.PANDA_DAILY_PHOTO_LIMIT/);
   assert.match(venuePhotos, /retries:\s*0/);
+  assert.match(placePhoto, /Cache-Control', 'private, no-store'/);
   assert.match(placePhoto, /retries:\s*0/);
 });
 

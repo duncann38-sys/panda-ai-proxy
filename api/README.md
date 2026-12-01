@@ -27,9 +27,14 @@ changing personality, or making opening hours and directions stale.
 
 Venue listing and profile lookups use shared Firestore caches as well as bounded
 in-process caches. Profiles retain the existing 15-minute freshness window because
-they contain current opening information. Photo metadata is cached for six hours in
-memory and 24 hours in Firestore. Photo bytes are private/no-store and use a separate
-shared daily media budget; they are not served through the Vercel CDN.
+they contain current opening information. Google photo names are not cached: each
+photo metadata request reads the current Place details, and each image request reads
+current details again before fetching the image. This adds one Places Details request
+per image load compared with a metadata-cache hit. A stale or missing photo name gets
+one current-metadata refresh and one bounded image retry; that recovery can add one
+more Places Details request and one more photo-media request. Both request types use
+separate shared UTC daily budgets and fail closed when a limit or Firestore is
+unavailable. Photo bytes are private/no-store and are not served through the Vercel CDN.
 
 Conversation compaction is opt-in and preserves complete user-led turns. When
 `PANDA_COMPACT_CONVERSATION=true`, payloads retain the newest 24 content items up
@@ -109,14 +114,13 @@ Firestore collections:
 - `places_cache_v2` — shared Places results.
 - `venue_search_cache_v1` — shared lightweight venue listings.
 - `venue_profile_cache_v1` — shared 15-minute venue profiles.
-- `venue_photo_cache_v1` — shared photo metadata with stale resilience.
 - `gemini_function_cache_v1` — optional function-call-only Gemini responses.
 - `panda_usage_budgets_v1` — UTC daily request counters.
 - `panda_client_budgets_v1` — optional hashed-client daily AI counters.
 
 ## Rollout
 
-1. Deploy code with daily limits, shared Gemini caching and conversation compaction unset. This enables exact in-process duplicate-call protection plus safe shared venue/photo caching without blocking or trimming traffic.
+1. Deploy code with daily limits, shared Gemini caching and conversation compaction unset. This enables exact in-process duplicate-call protection plus safe shared venue caching without blocking or trimming traffic.
 2. Confirm the production endpoint response contract with a few canary requests after billing is restored.
 3. Set budgets below the matching Google Cloud quotas, leaving capacity for operational checks.
 4. Monitor cache-hit rate, fallback rate, Gemini calls per conversation, and Places calls per discovery session.

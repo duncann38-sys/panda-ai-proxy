@@ -1171,7 +1171,7 @@ export default async function handler(req,res){
     }
     async function degrade(reason='unknown'){
       if(prefetchedVenues!==null){
-        res.status(200).json({text:safeDegradedText(userText,prefetchedVenues),venues:prefetchedVenues,richMetadata:true,aiMode:'fallback',aiFallbackReason:reason});return;
+        res.status(200).json({text:safeDegradedText(userText,prefetchedVenues),venues:prefetchedVenues,hasMore:prefetchedVenues.length>=CONCIERGE_RESULT_LIMIT,richMetadata:true,aiMode:'fallback',aiFallbackReason:reason});return;
       }
       if(isWeatherQuestion(userText)){
         const summary=weather
@@ -1187,7 +1187,7 @@ export default async function handler(req,res){
       const q=fallbackQuery(userText),area=extractArea(userText);
       let found=await searchForTurn(q,lat,lng,area,wantOpen);
       found=filterSessionVenues(limitChatVenues(found,userText,q),contents);
-      res.status(200).json({text:onlyOpenNow&&!found.length?'I couldn’t confirm anywhere matching that nearby is open right now. Shall we try another area?':safeDegradedText(userText,found),venues:found,richMetadata:true,aiMode:'fallback',aiFallbackReason:reason});
+      res.status(200).json({text:onlyOpenNow&&!found.length?'I couldn’t confirm anywhere matching that nearby is open right now. Shall we try another area?':safeDegradedText(userText,found),venues:found,hasMore:found.length>=CONCIERGE_RESULT_LIMIT,richMetadata:true,aiMode:'fallback',aiFallbackReason:reason});
     }
     const clientBudget=await consumeClientDailyBudget(
       db(),
@@ -1522,7 +1522,7 @@ export default async function handler(req,res){
     if (requestedWindow.lateDinner && venues.length && !/\bkitchen\b/i.test(text)) {
       text += ' These are venue opening hours; kitchen service at that time still needs confirmation.';
     }
-    res.status(200).json({text,venues,richMetadata:true,aiMode:'vertex',weatherStatus,weather});
+    res.status(200).json({text,venues,hasMore:venues.length>=CONCIERGE_RESULT_LIMIT,richMetadata:true,aiMode:'vertex',weatherStatus,weather});
   }catch(err){
     try{
       const b=req.body||{};const loc=b.location||{};const lat=loc.lat??DEFAULT_LAT,lng=loc.lng??DEFAULT_LNG;
@@ -1540,7 +1540,7 @@ export default async function handler(req,res){
       const openOnly=wantsOpenNow(ut);
       const candidates=(await searchVenuesSmart(fallbackQuery(ut),lat,lng,extractArea(ut),openOnly)).venues || [];
       const found=limitChatVenues(openOnly?candidates.filter(venue=>venue.openNow===true):candidates,ut,ut);
-      res.status(200).json({text:safeDegradedText(ut,found),venues:found,richMetadata:true,aiMode:'fallback',aiFallbackReason:'backend_error'});
+      res.status(200).json({text:safeDegradedText(ut,found),venues:found,hasMore:found.length>=CONCIERGE_RESULT_LIMIT,richMetadata:true,aiMode:'fallback',aiFallbackReason:'backend_error'});
     }
     catch(e){res.status(200).json({text:"I glitched for a second \u2014 give that another go.",venues:[]});}
   }

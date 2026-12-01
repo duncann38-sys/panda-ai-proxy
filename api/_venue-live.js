@@ -17,6 +17,13 @@ const searchCache = new Map();
 const inFlightSearches = new Map();
 const inFlightProfiles = new Map();
 
+function hasPhotoReferences(results) {
+  return Array.isArray(results) && results.some((result) =>
+    Array.isArray(result?.photoNames)
+      && result.photoNames.some((photo) => typeof photo?.name === 'string' && photo.name.length > 0),
+  );
+}
+
 const TFL_CACHE_TTL_MS = 60_000;
     const TFL_DEPARTURE_CACHE_LIMIT = 300;
     const tflDepartureCache = new Map();
@@ -320,9 +327,11 @@ export async function searchVenueListings(query, locationBias = null, {
     locationBias?.longitude?.toFixed(3) || '',
   ].join(':');
   const cached = bypassCache ? null : searchCache.get(normalized);
-  if (!bypassCache && cached && cached.expiresAt > Date.now()) return cached.results;
+  if (!bypassCache && cached && cached.expiresAt > Date.now()
+      && !hasPhotoReferences(cached.results)) return cached.results;
+  if (cached && hasPhotoReferences(cached.results)) searchCache.delete(normalized);
   const shared = bypassCache ? null : await readSharedCache('venue_search_cache_v1', normalized, ttlMs);
-  if (!bypassCache && Array.isArray(shared?.value)) {
+  if (!bypassCache && Array.isArray(shared?.value) && !hasPhotoReferences(shared.value)) {
     recordCostEvent('venue_search_cache_hit', { layer: 'firestore' });
     searchCache.set(normalized, {
       results: shared.value,
@@ -402,8 +411,10 @@ export async function searchVenueListings(query, locationBias = null, {
     );
     if (nearbyResults.length) {
       if (!bypassCache) {
-        searchCache.set(normalized, { results: nearbyResults, expiresAt: Date.now() + CACHE_TTL_MS });
-        await writeSharedCache('venue_search_cache_v1', normalized, nearbyResults);
+        if (!hasPhotoReferences(nearbyResults)) {
+          searchCache.set(normalized, { results: nearbyResults, expiresAt: Date.now() + CACHE_TTL_MS });
+          await writeSharedCache('venue_search_cache_v1', normalized, nearbyResults);
+        }
       }
       return nearbyResults;
     }
@@ -475,7 +486,7 @@ export async function searchVenueListings(query, locationBias = null, {
         }]
       : [],
   );
-  if (!bypassCache) {
+  if (!bypassCache && !hasPhotoReferences(results)) {
     searchCache.set(normalized, { results, expiresAt: Date.now() + CACHE_TTL_MS });
     await writeSharedCache('venue_search_cache_v1', normalized, results);
   }
