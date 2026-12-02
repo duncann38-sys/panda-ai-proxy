@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rateLimited, resetRateLimitForTests } from '../api/_guard.js';
+import { PARTNER_MAX_PER_MINUTE, PANDA_AI_MAX_PER_MINUTE, PHOTO_MAX_PER_MINUTE, rateLimited, resetRateLimitForTests } from '../api/_guard.js';
+import { readFileSync } from 'node:fs';
 
 function request(ip) {
   return { headers: { 'x-forwarded-for': ip }, socket: {} };
@@ -35,30 +36,27 @@ test('new clients are admitted immediately after saturated windows expire', () =
   resetRateLimitForTests();
 });
 
-test('interactive and photo buckets allow normal request bursts then limit abuse', () => {
-  resetRateLimitForTests();
-  const interactive = request('192.0.2.20');
-  for (let count = 0; count < 120; count += 1) {
-    assert.equal(rateLimited(interactive, 2_000_000, {
-      bucket: 'interactive',
-      maxPerWindow: 120,
-    }), false);
-  }
-  assert.equal(rateLimited(interactive, 2_000_000, {
-    bucket: 'interactive',
-    maxPerWindow: 120,
-  }), true);
+test('partner, Panda AI, and photo limits allow expected bursts then stop abuse', () => {
+    resetRateLimitForTests();
+    const cases = [
+      { bucket: 'partner', ip: '192.0.2.20', limit: PARTNER_MAX_PER_MINUTE },
+      { bucket: 'panda-ai', ip: '192.0.2.21', limit: PANDA_AI_MAX_PER_MINUTE },
+      { bucket: 'photos', ip: '192.0.2.22', limit: PHOTO_MAX_PER_MINUTE },
+    ];
+    for (const { bucket, ip, limit } of cases) {
+      const client = request(ip);
+      for (let count = 0; count < limit; count += 1) {
+        assert.equal(rateLimited(client, 2_000_000, { bucket, maxPerWindow: limit }), false);
+      }
+      assert.equal(rateLimited(client, 2_000_000, { bucket, maxPerWindow: limit }), true);
+    }
+    resetRateLimitForTests();
+    });
 
-  const photos = request('192.0.2.21');
-  for (let count = 0; count < 600; count += 1) {
-    assert.equal(rateLimited(photos, 2_000_001, {
-      bucket: 'photos',
-      maxPerWindow: 600,
-    }), false);
-  }
-  assert.equal(rateLimited(photos, 2_000_001, {
-    bucket: 'photos',
-    maxPerWindow: 600,
-  }), true);
-  resetRateLimitForTests();
-});
+    test('interactive handlers use their separate partner and Panda AI ceilings', () => {
+    const venueLive = readFileSync(new URL('../api/_venue-live.js', import.meta.url), 'utf8');
+    const pandaAI = readFileSync(new URL('../api/panda-ai.js', import.meta.url), 'utf8');
+    assert.match(venueLive, /maxPerWindow = PARTNER_MAX_PER_MINUTE/);
+    assert.match(pandaAI, /maxPerWindow:PANDA_AI_MAX_PER_MINUTE/);
+    });
+    
