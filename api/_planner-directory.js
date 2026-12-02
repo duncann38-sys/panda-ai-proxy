@@ -1,5 +1,5 @@
 import { searchVenueListings } from './_venue-live.js';
-import { refresh, withBudget } from './_banging-directory.js';
+import { refresh } from './_banging-directory.js';
 
 const TTL = 3 * 60 * 60 * 1000;
 const roles = {
@@ -14,13 +14,12 @@ export async function getPlannerPool({ origin, area, mode, budget, wide }) {
     longitude: Math.round(origin.longitude * 100) / 100,
   } : null;
   const terms = roles[mode].map(term => term === 'restaurants' && budget >= 3 ? 'upscale restaurants' : term);
-  const key = `planner-pool-v2:${mode}:${budget >= 3 ? 'upscale' : 'standard'}:${area.toLowerCase()}:${centre?.latitude}:${centre?.longitude}:${wide ? 'wide' : 'near'}`;
+  const key = `planner-pool-v3:${mode}:${budget >= 3 ? 'upscale' : 'standard'}:${area.toLowerCase()}:${centre?.latitude}:${centre?.longitude}:${wide ? 'wide' : 'near'}`;
   const stored = await refresh(key, async () => {
     const found = new Map();
     const collect = async (term, bias, namedArea = area) => {
-      await withBudget('places');
       const query = namedArea ? `${term} in ${namedArea}` : term;
-      const results = await searchVenueListings(query, bias, { ttlMs: TTL, rankByDistance: Boolean(bias) });
+      const results = await searchVenueListings(query, bias, { ttlMs: TTL, rankByDistance: Boolean(bias), includePhotos: false });
       for (const result of results) found.set(result.id, result);
     };
     // Do not let an upscale-only query hide suitable restaurants in the
@@ -42,8 +41,11 @@ export async function getPlannerPool({ origin, area, mode, budget, wide }) {
       }
     }
     return [...found.values()].filter(venue => Number(venue.rating) >= 4 && /^£{1,4}$/.test(venue.price || '') &&
-      venue.photoNames?.length && Number.isFinite(venue.latitude) && Number.isFinite(venue.longitude))
-      .map(venue => ({ ...venue, photoNames: venue.photoNames.slice(0, 5) }));
+      Number.isFinite(venue.latitude) && Number.isFinite(venue.longitude))
+      .map(venue => {
+        const { photoName, photoNames, photoCount, photoAttributions, primaryPhotoPath, ...safeVenue } = venue;
+        return safeVenue;
+      });
   });
   return { results: stored.value, expiresAt: stored.ts + TTL, stage: wide ? 'wide' : 'near' };
 }

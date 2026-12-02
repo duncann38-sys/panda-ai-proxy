@@ -196,6 +196,7 @@ async function directory(origin, signal) {
     recordCostEvent('banging_directory_search', { scope: isLondon ? 'london' : 'regional' });
     return searchVenueListings(query, centre, {
       bypassCache: true,
+      includePhotos: false,
       signal,
       timeoutMs: BANGING_LIVE_DEADLINE_MS,
       biasRadiusMeters: 45_000,

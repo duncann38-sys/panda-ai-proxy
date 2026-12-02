@@ -41,7 +41,7 @@ function apiKey() {
 }
 
 export function applyVenuePhotoGuard(req, res) {
-  return applyGuard(req, res, { methods: ['GET', 'OPTIONS'], limit: true });
+  return applyGuard(req, res, { methods: ['GET', 'OPTIONS'], limit: true, rateLimitBucket: 'google-place-photos', maxPerWindow: 150 });
 }
 
 export function isValidPlaceId(value) {

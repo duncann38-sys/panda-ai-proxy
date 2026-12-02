@@ -42,10 +42,11 @@ export default async function handler(req, res) {
     }
     try {
       const body = await getBangingDirectory(origin, [...new Set(ids)]);
-      res.setHeader('Cache-Control', 'private, max-age=60');
+      res.setHeader('Cache-Control', 'private, no-store');
       res.status(200).json(body);
     } catch (error) {
-      res.setHeader('Retry-After', '60');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Retry-After', '3');
       sendVenueError(res, error, 'The luxury Banging selection is refreshing. Please try again shortly.');
     }
     return;
@@ -60,7 +61,7 @@ export default async function handler(req, res) {
   const locationBias = readCoordinates(req.query);
 
   try {
-    const results = await searchVenueListings(query, locationBias);
+    const results = await searchVenueListings(query, locationBias, { includePhotos: false });
     res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=900, stale-while-revalidate=3600');
     res.status(200).json({ query, results });
   } catch (error) {

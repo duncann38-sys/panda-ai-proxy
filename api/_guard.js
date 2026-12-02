@@ -26,20 +26,21 @@ function pruneExpiredHits(now) {
   }
 }
 
-export function rateLimited(req, now = Date.now()) {
+export function rateLimited(req, now = Date.now(), { bucket = 'default', maxPerWindow = MAX_PER_WINDOW } = {}) {
   const ip =
     (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
     req.socket?.remoteAddress ||
     'unknown';
   pruneExpiredHits(now);
-  const rec = hits.get(ip);
+  const key = `${bucket}:${ip}`;
+  const rec = hits.get(key);
   if (!rec || now - rec.start > WINDOW_MS) {
     if (!rec && hits.size >= MAX_TRACKED_CLIENTS) return true;
-    hits.set(ip, { start: now, count: 1 });
+    hits.set(key, { start: now, count: 1 });
     return false;
   }
   rec.count++;
-  return rec.count > MAX_PER_WINDOW;
+  return rec.count > maxPerWindow;
 }
 
 export function resetRateLimitForTests() {
@@ -47,7 +48,7 @@ export function resetRateLimitForTests() {
   requestsSinceCleanup = 0;
 }
 
-export function applyGuard(req, res, { methods = ['POST', 'OPTIONS'], limit = true } = {}) {
+export function applyGuard(req, res, { methods = ['POST', 'OPTIONS'], limit = true, rateLimitBucket = 'default', maxPerWindow = MAX_PER_WINDOW } = {}) {
   const origin = req.headers.origin || '';
   // Installed mobile bundles can identify their local JS runtime as null or localhost.
   // These endpoints are public and separately rate-limited; admit those app origins
@@ -78,7 +79,7 @@ export function applyGuard(req, res, { methods = ['POST', 'OPTIONS'], limit = tr
     return true;
   }
 
-  if (limit && rateLimited(req)) {
+  if (limit && rateLimited(req, Date.now(), { bucket: rateLimitBucket, maxPerWindow })) {
     res.status(429).json({ error: 'rate_limited' });
     return true;
   }

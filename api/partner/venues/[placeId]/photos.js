@@ -17,7 +17,17 @@ export default async function handler(req, res) {
 
   try {
     const refresh = req.query.refresh === '1';
-    const photos = await getVenuePhotos(placeId, { refresh });
+    const allPhotos = await getVenuePhotos(placeId, { refresh });
+    let limit = allPhotos.length;
+    if (req.query.limit !== undefined) {
+      const requestedLimit = Number(req.query.limit);
+      if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 10) {
+        res.status(400).json({ error: 'Choose a photo limit between 1 and 10.' });
+        return;
+      }
+      limit = requestedLimit;
+    }
+    const photos = allPhotos.slice(0, limit);
     const encodedPlaceId = encodeURIComponent(placeId);
     res.setHeader('Cache-Control', 'private, no-store');
     res.status(200).json({

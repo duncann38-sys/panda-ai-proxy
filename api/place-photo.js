@@ -9,7 +9,7 @@ import { consumeDailyBudget } from './_cost-controls.js';
 const MAPS_KEY = process.env.GOOGLE_MAPS_API_KEY;
 
 export default async function handler(req, res) {
-  if (applyGuard(req, res, { methods: ['GET', 'OPTIONS'], limit: true })) return;
+  if (applyGuard(req, res, { methods: ['GET', 'OPTIONS'], limit: true, rateLimitBucket: 'google-place-photos', maxPerWindow: 150 })) return;
   res.setHeader('Cache-Control', 'private, no-store');
 
   const name = typeof req.query.name === 'string' ? req.query.name : '';
