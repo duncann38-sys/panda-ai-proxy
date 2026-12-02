@@ -14,6 +14,8 @@ const ALLOWED_ORIGINS = [
 const WINDOW_MS = 60 * 1000;
 const MAX_PER_WINDOW = 15;
 const MAX_TRACKED_CLIENTS = 5000;
+export const INTERACTIVE_MAX_PER_MINUTE = 120;
+export const PHOTO_MAX_PER_MINUTE = 600;
 const hits = new Map();
 let requestsSinceCleanup = 0;
 

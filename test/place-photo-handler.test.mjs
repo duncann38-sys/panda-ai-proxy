@@ -179,7 +179,7 @@ test('upstream timeouts return 504 instead of timing out the Vercel invocation',
   assert.equal(JSON.stringify(logged).includes('timeout'), false);
 });
 
-test('photo requests use the 150-per-user/IP guard without a daily Firestore transaction', async () => {
+test('photo requests use the 600-per-user/IP guard without a daily Firestore transaction', async () => {
   let guardOptions;
   let budgetCalls = 0;
   const { handler, logged } = makeHandler({
@@ -195,7 +195,7 @@ test('photo requests use the 150-per-user/IP guard without a daily Firestore tra
   await handler(request(), res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(guardOptions.maxPerWindow, 150);
+  assert.equal(guardOptions.maxPerWindow, 600);
   assert.equal(guardOptions.rateLimitBucket, 'google-place-photos');
   assert.equal(budgetCalls, 0);
   assert.equal(logged.length, 0);

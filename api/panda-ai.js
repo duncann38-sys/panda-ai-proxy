@@ -10,7 +10,7 @@ import { venueCardReply } from './_panda-card-reply.js';
 import { quickVenueShortcut, matchesQuickVenueShortcut, compareQuickVenueRatings } from './_panda-shortcuts.js';
 import admin from 'firebase-admin';
 import { createSandboxHttpHandler, isSandboxReservationRequest } from './_panda-sandbox-http.js';
-import { applyGuard } from './_guard.js';
+import { applyGuard, INTERACTIVE_MAX_PER_MINUTE } from './_guard.js';
 import { answerOutingRequest } from './_panda-outing-intent.js';
 import { officialProgrammes } from './_panda-programmes.js';
 import { quickChatReply, shouldUseConversationalModel, wantsOpenNow, ambiguousClub, buildChatInstruction, safeProviderFailure, redactedProviderMessage, safeDegradedText, isDirectVenueRequest, isWeatherQuestion, extractWeatherArea, isEventSearchQuestion, isPriceLookupQuestion, isFeelGoodNewsQuestion, reserveEventGroundingBudget, settleEventGroundingBudget, sessionVenueQuery, filterSessionVenues, maySearchVenues, isSessionVenueTransitFollowUp } from './_panda-chat-policy.js';
@@ -201,11 +201,6 @@ async function googleSearch(query,lat,lng,pageToken,openNow){
   if(!MAPS_KEY||!query) return {venues:[],nextPageToken:null};
   try{
     if(Date.now()<placesQuotaBlockedUntil)return {venues:[],nextPageToken:null,providerFailed:true,providerStatus:429};
-    const budget=await consumeDailyBudget(db(),'places',process.env.PANDA_DAILY_PLACES_LIMIT);
-    if(!budget.allowed)return {
-      venues:[],nextPageToken:null,budgetExceeded:true,
-      budgetUnavailable:budget.reason!=='limit',
-    };
     recordCostEvent('places_provider_call',{openNow:openNow===true,page:Boolean(pageToken)});
     const reqBody={textQuery:query,maxResultCount:20,rankPreference:'DISTANCE',locationBias:{circle:{center:{latitude:lat,longitude:lng},radius:6000.0}}};
     if(openNow===true) reqBody.openNow=true;
@@ -254,8 +249,6 @@ async function hydrateIndexedPlace(placeId, identity, category) {
   if (Date.now() < placesQuotaBlockedUntil) {
     return { providerFailed: true, providerStatus: 429 };
   }
-  const budget = await consumeDailyBudget(db(), 'places', process.env.PANDA_DAILY_PLACES_LIMIT);
-  if (!budget.allowed) return { budgetExceeded: true, budgetUnavailable: budget.reason !== 'limit' };
 
   const startAt = Math.max(Date.now(), nextIndexedDetailRequestAt);
   nextIndexedDetailRequestAt = startAt + 75;
@@ -833,13 +826,6 @@ async function searchGroundedOpenings({city,country,maxCandidates,focus}){
 
 async function searchOpeningPlace(candidate,city){
   if(!MAPS_KEY) throw new Error('places_key_unavailable');
-  const budget=await consumeDailyBudget(db(),'places',process.env.PANDA_DAILY_PLACES_LIMIT);
-  if(!budget.allowed) {
-    throw Object.assign(
-      new Error(budget.reason === 'limit' ? 'places_budget_exceeded' : 'places_budget_unavailable'),
-      { status: budget.reason === 'limit' ? 429 : 503 },
-    );
-  }
   const query=[candidate.name,candidate.cuisine,city.city,city.country].filter(Boolean).join(' ');
   const majorCity=/^(london|new york|paris|tokyo|dubai|los angeles|singapore|hong kong)$/i.test(city.city);
   const radiusMeters=majorCity?50000:30000;
@@ -860,7 +846,12 @@ async function searchOpeningPlace(candidate,city){
 }
 
 export default async function handler(req,res){
-  if(applyGuard(req,res,{methods:['GET','POST','OPTIONS'],limit:true})) return;
+  if(applyGuard(req,res,{
+    methods:['GET','POST','OPTIONS'],
+    limit:true,
+    rateLimitBucket:'panda-ai',
+    maxPerWindow:INTERACTIVE_MAX_PER_MINUTE,
+  })) return;
   if (isSandboxReservationRequest(req)) {
     return createSandboxHttpHandler({getDb:db,verifyIdToken:token=>admin.auth().verifyIdToken(token,true)})(req,res);
   }

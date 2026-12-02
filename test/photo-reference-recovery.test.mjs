@@ -8,7 +8,7 @@ const serviceSource = venuePhotoSource.slice(
   venuePhotoSource.indexOf('const photoService ='),
 ).replace(/^export /, '');
 
-function makeService({ fetch, consumeBudget = async () => ({ allowed: true }), recordCost = () => {} }) {
+function makeService({ fetch, recordCost = () => {} }) {
   const requestError = (message, status) => Object.assign(new Error(message), { status });
   const createVenuePhotoService = new Function(
     'GOOGLE_DETAILS_URL',
@@ -31,8 +31,6 @@ function makeService({ fetch, consumeBudget = async () => ({ allowed: true }), r
     Buffer,
   );
   return createVenuePhotoService({
-    getStore: () => ({ testStore: true }),
-    consumeBudget,
     recordCost,
     fetch,
     getApiKey: () => 'unit-test-only',
@@ -111,25 +109,21 @@ test('Places metadata errors fail without requesting an image', async () => {
   assert.equal(calls, 1);
 });
 
-test('Places budget still gates metadata refresh, not photo-media delivery', async () => {
-  const callsByKind = { places: 0 };
+test('photo metadata is requested on demand without a Firestore Places budget', async () => {
   let providerCalls = 0;
   const service = makeService({
-    consumeBudget: async (_store, kind) => {
-      callsByKind[kind]++;
-      return { allowed: callsByKind[kind] <= 1, reason: 'limit' };
-    },
     fetch: async url => {
       providerCalls++;
       return String(url).includes('/media?')
-        ? new Response('', { status: 404 })
-        : photoMetadata('places/example/photos/expired');
+        ? photoImage()
+        : photoMetadata('places/example/photos/current');
     },
   });
 
-  await assert.rejects(service.getVenuePhotoImage('ChIJexample', 0), { status: 429 });
-  assert.deepEqual(callsByKind, { places: 2 });
+  const image = await service.getVenuePhotoImage('ChIJexample', 0);
+  assert.equal(image.contentType, 'image/jpeg');
   assert.equal(providerCalls, 2);
+  assert.doesNotMatch(venuePhotoSource, /consumeDailyBudget|PANDA_DAILY_PLACES_LIMIT|FIREBASE_SERVICE_ACCOUNT/);
 });
 
 test('current metadata preserves Google photo attribution for the response', async () => {

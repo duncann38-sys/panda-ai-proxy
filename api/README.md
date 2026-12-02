@@ -12,8 +12,8 @@ Standard Discover and Panda AI venue searches use `searchVenues()`, with a
 30-minute Firestore cache keyed by query and a fine location grid. Distances are
 recomputed per user. Banging uses a separate path and bypasses both process and
 Firestore Google-result caches, so it does not reuse another user's Places results.
-When a required shared budget cannot be checked, new paid provider calls fail closed;
-eligible cached results may still be returned.
+Places calls rely on Google Cloud quotas for provider-side hard limits. Gemini and
+Google Routes retain their separate shared Firestore budgets.
 
 Exact concurrent Gemini requests are coalesced, and successful raw Gemini responses
 are retained for 15 seconds to absorb double taps and immediate network retries.
@@ -30,10 +30,9 @@ in-process caches. Profiles retain the existing 15-minute freshness window becau
 they contain current opening information. Google photo names and bytes are not cached.
 When a photo name is missing or expired, the partner photo endpoint fetches current
 Places metadata on demand; a stale reference gets one metadata refresh and one bounded
-image retry. Places metadata lookups use the shared daily Places budget. Photo-media
-requests use the per-warm-instance user/IP guard (150 requests per minute) without an
-additional Firestore transaction. Photo bytes remain private/no-store and are not
-served through the Vercel CDN.
+image retry. Places metadata and photo-media requests use the per-warm-instance
+user/IP guard (600 requests per minute) without a Firestore daily Places transaction.
+Photo bytes remain private/no-store and are not served through the Vercel CDN.
 
 Conversation compaction is opt-in and preserves complete user-led turns. When
 `PANDA_COMPACT_CONVERSATION=true`, payloads retain the newest 24 content items up
@@ -41,17 +40,19 @@ to 60,000 serialized characters. With the flag
 unset, Panda sends the full conversation exactly as before. This makes the initial
 rollout backwards-compatible while allowing token controls to be canary-tested later.
 
-Required daily request budgets are enforced through Firestore transactions and shared
-by Vercel instances. Places, Gemini and Routes each have separate daily
-limits. When a budget is reached, cached requests continue to work where available,
-while new provider calls fail closed. Banging also has a separate matrix-element cap.
-Provider-side Google Cloud quotas should remain the final hard billing stop.
+Gemini and Google Routes daily request budgets are enforced through Firestore
+transactions and shared by Vercel instances. Interactive Places requests rely on
+Google Cloud daily and per-minute quotas instead of a second Firestore Places budget.
+Banging also has a separate matrix-element cap. Google Cloud quotas remain the hard
+billing stop for Places calls.
 
-The existing per-minute request guard is per warm instance and prunes expired client
-records. If an instance already has 5,000 active client windows, previously unseen
-clients are conservatively limited until a window expires; active allowances are never
-evicted or reset by high-cardinality traffic. Shared daily budgets remain the
-cross-instance backstop for paid Places, Gemini, and Routes calls.
+Interactive Panda AI and partner reads allow 120 requests per IP per minute; photo
+endpoints allow 600. Other endpoints retain the 15-request default. These guards are
+per warm instance and prune expired client records. If an instance already has 5,000
+active client windows, previously unseen clients are conservatively limited until a
+window expires; active allowances are never evicted or reset by high-cardinality
+traffic. Shared daily budgets remain the cross-instance backstop for Gemini and
+Google Routes calls.
 
 These controls live in Panda's GitHub/Vercel backend. The Native app does not depend
 on Replit at runtime. Successful mobile response shapes are unchanged; public error
@@ -67,7 +68,7 @@ responses retain `error` and now include stable machine-readable codes.
 | `PANDA_MODEL` *(optional)* | pin a Gemini model | no |
 | `PANDA_LOCATION` *(optional)* | Vertex region (default us-central1) | no |
 | `PANDA_DAILY_GEMINI_LIMIT` | Required shared logical Gemini-call budget per UTC day; missing configuration or unavailable Firestore skips Gemini and uses the existing fallback | no |
-| `PANDA_DAILY_PLACES_LIMIT` | Required for direct AI/venue searches; overrides the separately bounded discovery-index allowance. Missing direct configuration or unavailable Firestore blocks those paid calls | no |
+| `PANDA_DAILY_PLACES_LIMIT` | Optional daily cap for background discovery-index seeding; interactive Places calls rely on Google Cloud quotas | no |
 | `PANDA_DAILY_ROUTES_LIMIT` | Required shared Google Routes request budget per UTC day; missing configuration or unavailable Firestore blocks route requests | no |
 | `PANDA_COMPACT_CONVERSATION` *(optional)* | Set to `true` only after canary testing to enable conversation bounds | no |
 | `PANDA_MAX_CONVERSATION_ITEMS` *(optional)* | Maximum recent conversation items sent to Gemini (default 24) | no |

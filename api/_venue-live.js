@@ -1,4 +1,4 @@
-import { applyGuard } from './_guard.js';
+import { applyGuard, INTERACTIVE_MAX_PER_MINUTE } from './_guard.js';
 import { createHash } from 'node:crypto';
 import admin from 'firebase-admin';
 import { boundedCacheExpiry, consumeDailyBudget, recordCostEvent } from './_cost-controls.js';
@@ -247,11 +247,10 @@ function getTodayHours(place) {
 }
 
 async function googleJson(url, options, fallbackMessage, budgetKind = null, budgetStore = null) {
-  // Reserve a shared daily allowance before every billable provider request.
-  if (budgetKind) {
-    const limit = budgetKind === 'places'
-      ? process.env.PANDA_DAILY_PLACES_LIMIT
-      : process.env.PANDA_DAILY_ROUTES_LIMIT;
+  // Places availability is governed by Google Cloud quotas, not a second
+  // Firestore counter. Keep the separate Routes safety budget in place.
+  if (budgetKind === 'routes') {
+    const limit = process.env.PANDA_DAILY_ROUTES_LIMIT;
     const budget = await consumeDailyBudget(budgetStore || db(), budgetKind, limit);
     if (!budget.allowed) {
       throw requestError(fallbackMessage, budget.reason === 'limit' ? 429 : 503);
@@ -280,8 +279,17 @@ async function googleJson(url, options, fallbackMessage, budgetKind = null, budg
   return payload;
 }
 
-export function applyVenueGuard(req, res, { limit = true } = {}) {
-  return applyGuard(req, res, { methods: ['GET', 'OPTIONS'], limit });
+export function applyVenueGuard(req, res, {
+  limit = true,
+  rateLimitBucket = 'partner-venue-reads',
+  maxPerWindow = INTERACTIVE_MAX_PER_MINUTE,
+} = {}) {
+  return applyGuard(req, res, {
+    methods: ['GET', 'OPTIONS'],
+    limit,
+    rateLimitBucket,
+    maxPerWindow,
+  });
 }
 
 export function isValidPlaceId(value) {
