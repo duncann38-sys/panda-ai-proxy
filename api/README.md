@@ -27,14 +27,13 @@ changing personality, or making opening hours and directions stale.
 
 Venue listing and profile lookups use shared Firestore caches as well as bounded
 in-process caches. Profiles retain the existing 15-minute freshness window because
-they contain current opening information. Google photo names are not cached: each
-photo metadata request reads the current Place details, and each image request reads
-current details again before fetching the image. This adds one Places Details request
-per image load compared with a metadata-cache hit. A stale or missing photo name gets
-one current-metadata refresh and one bounded image retry; that recovery can add one
-more Places Details request and one more photo-media request. Both request types use
-separate shared UTC daily budgets and fail closed when a limit or Firestore is
-unavailable. Photo bytes are private/no-store and are not served through the Vercel CDN.
+they contain current opening information. Google photo names and bytes are not cached.
+When a photo name is missing or expired, the partner photo endpoint fetches current
+Places metadata on demand; a stale reference gets one metadata refresh and one bounded
+image retry. Places metadata lookups use the shared daily Places budget. Photo-media
+requests use the per-warm-instance user/IP guard (150 requests per minute) without an
+additional Firestore transaction. Photo bytes remain private/no-store and are not
+served through the Vercel CDN.
 
 Conversation compaction is opt-in and preserves complete user-led turns. When
 `PANDA_COMPACT_CONVERSATION=true`, payloads retain the newest 24 content items up
@@ -43,7 +42,7 @@ unset, Panda sends the full conversation exactly as before. This makes the initi
 rollout backwards-compatible while allowing token controls to be canary-tested later.
 
 Required daily request budgets are enforced through Firestore transactions and shared
-by Vercel instances. Places, photo-media, Gemini and Routes each have separate daily
+by Vercel instances. Places, Gemini and Routes each have separate daily
 limits. When a budget is reached, cached requests continue to work where available,
 while new provider calls fail closed. Banging also has a separate matrix-element cap.
 Provider-side Google Cloud quotas should remain the final hard billing stop.
@@ -51,8 +50,8 @@ Provider-side Google Cloud quotas should remain the final hard billing stop.
 The existing per-minute request guard is per warm instance and prunes expired client
 records. If an instance already has 5,000 active client windows, previously unseen
 clients are conservatively limited until a window expires; active allowances are never
-evicted or reset by high-cardinality traffic. Shared daily budgets are the cross-instance
-backstop.
+evicted or reset by high-cardinality traffic. Shared daily budgets remain the
+cross-instance backstop for paid Places, Gemini, and Routes calls.
 
 These controls live in Panda's GitHub/Vercel backend. The Native app does not depend
 on Replit at runtime. Successful mobile response shapes are unchanged; public error
@@ -69,7 +68,6 @@ responses retain `error` and now include stable machine-readable codes.
 | `PANDA_LOCATION` *(optional)* | Vertex region (default us-central1) | no |
 | `PANDA_DAILY_GEMINI_LIMIT` | Required shared logical Gemini-call budget per UTC day; missing configuration or unavailable Firestore skips Gemini and uses the existing fallback | no |
 | `PANDA_DAILY_PLACES_LIMIT` | Required for direct AI/venue searches; overrides the separately bounded discovery-index allowance. Missing direct configuration or unavailable Firestore blocks those paid calls | no |
-| `PANDA_DAILY_PHOTO_LIMIT` | Required shared Google Places photo-media budget per UTC day; missing configuration or unavailable Firestore blocks photo requests | no |
 | `PANDA_DAILY_ROUTES_LIMIT` | Required shared Google Routes request budget per UTC day; missing configuration or unavailable Firestore blocks route requests | no |
 | `PANDA_COMPACT_CONVERSATION` *(optional)* | Set to `true` only after canary testing to enable conversation bounds | no |
 | `PANDA_MAX_CONVERSATION_ITEMS` *(optional)* | Maximum recent conversation items sent to Gemini (default 24) | no |

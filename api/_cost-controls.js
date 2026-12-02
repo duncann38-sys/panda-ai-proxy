@@ -182,7 +182,6 @@ export async function consumeDailyBudget(store, kind, configuredLimit, now = new
   const fields = {
     places: 'placesRequests',
     gemini: 'geminiRequests',
-    photos: 'photoRequests',
     routes: 'routesRequests',
   };
   const field = fields[kind];

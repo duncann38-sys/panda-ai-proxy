@@ -103,18 +103,7 @@ export function createVenuePhotoService({
       .slice(0, MAX_VENUE_PHOTOS);
   }
 
-  async function fetchBudgetedPhoto(url) {
-    const budget = await consumeBudget(
-      getStore(),
-      'photos',
-      process.env.PANDA_DAILY_PHOTO_LIMIT,
-    );
-    if (!budget.allowed) {
-      throw requestError(
-        'Google venue photos are unavailable right now.',
-        budget.reason === 'limit' ? 429 : 503,
-      );
-    }
+  async function fetchPhotoMedia(url) {
     return fetch(url, { headers: { 'X-Goog-Api-Key': getApiKey() } }, { retries: 0 });
   }
 
@@ -127,7 +116,7 @@ export function createVenuePhotoService({
     let photo = photos[photoIndex];
     if (!photo) throw requestError('This venue does not have that Google photo.', 404);
 
-    let response = await fetchBudgetedPhoto(
+    let response = await fetchPhotoMedia(
       'https://places.googleapis.com/v1/' + encodeURI(photo.name)
         + '/media?maxHeightPx=' + dimension + '&maxWidthPx=' + dimension,
     );
@@ -136,7 +125,7 @@ export function createVenuePhotoService({
       photos = await getVenuePhotos(placeId);
       photo = photos[photoIndex];
       if (!photo) throw requestError('This venue does not have that Google photo.', 404);
-      response = await fetchBudgetedPhoto(
+      response = await fetchPhotoMedia(
         'https://places.googleapis.com/v1/' + encodeURI(photo.name)
         + '/media?maxHeightPx=' + dimension + '&maxWidthPx=' + dimension,
       );

@@ -32,14 +32,16 @@ test('public seed status omits operational schedule, limits, and cluster names',
 });
 
 test('public photo and venue handlers enable the shared rate limiter', async () => {
-  const [venueLive, venuePhotos, placePhoto] = await Promise.all([
+  const [venueLive, venuePhotos, placePhoto, photoHandler] = await Promise.all([
     readApi('_venue-live.js'),
     readApi('_venue-photos.js'),
     readApi('place-photo.js'),
+    readApi('_place-photo-handler.js'),
   ]);
   assert.match(venueLive, /applyVenueGuard\(req,\s*res,\s*\{\s*limit\s*=\s*true\s*\}/);
   assert.match(venuePhotos, /methods:\s*\['GET',\s*'OPTIONS'\],\s*limit:\s*true/);
-  assert.match(placePhoto, /methods:\s*\['GET',\s*'OPTIONS'\],\s*limit:\s*true/);
+  assert.match(placePhoto, /createPlacePhotoHandler/);
+  assert.match(photoHandler, /methods:\s*\['GET',\s*'OPTIONS'\],\s*limit:\s*true/);
 });
 
 test('every low-level Places and Routes call is budgeted before provider fetch', async () => {
@@ -58,10 +60,15 @@ test('photo metadata is fetched on demand and photo media is never cached', asyn
   assert.doesNotMatch(venuePhotos, /venue_photo_cache_v1|photoCache|inFlightPhotos/);
   assert.match(venuePhotos, /let photos = await getVenuePhotos\(placeId\)/);
   assert.match(venuePhotos, /process\.env\.PANDA_DAILY_PLACES_LIMIT/);
-  assert.match(venuePhotos, /process\.env\.PANDA_DAILY_PHOTO_LIMIT/);
+  assert.doesNotMatch(venuePhotos, /PANDA_DAILY_PHOTO_LIMIT|fetchBudgetedPhoto/);
+  assert.match(venuePhotos, /async function fetchPhotoMedia\(url\)/);
   assert.match(venuePhotos, /retries:\s*0/);
-  assert.match(placePhoto, /Cache-Control', 'private, no-store'/);
-  assert.match(placePhoto, /retries:\s*0/);
+  assert.match(venuePhotos, /maxPerWindow:\s*150/);
+  assert.doesNotMatch(venuePhotos.slice(venuePhotos.indexOf('async function fetchPhotoMedia'), venuePhotos.indexOf('async function getVenuePhotoImage')), /consumeBudget/);
+  const placePhotoHandler = await readApi('_place-photo-handler.js');
+  assert.match(placePhotoHandler, /maxPerWindow:\s*150/);
+  assert.match(placePhotoHandler, /Cache-Control', 'private, no-store'/);
+  assert.doesNotMatch(placePhotoHandler, /consumeBudget|getStore|PANDA_DAILY_PHOTO_LIMIT/);
 });
 
 test('Banging paid Places and route calls require configured shared budgets', async () => {

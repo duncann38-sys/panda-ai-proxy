@@ -132,7 +132,7 @@ test('daily budgets fail closed when the Firestore transaction throws', async ()
     async runTransaction() { throw new Error('private storage detail'); },
   };
   assert.deepEqual(
-    await consumeDailyBudget(store, 'photos', '5000'),
+    await consumeDailyBudget(store, 'places', '5000'),
     { allowed: false, enabled: true, shared: false, reason: 'storage_unavailable' },
   );
 });
@@ -172,23 +172,14 @@ test('daily budgets reject calls after the configured shared limit', async () =>
   assert.equal(blocked.reason, 'limit');
 });
 
-test('photo media has its own shared daily counter', async () => {
-  let count = 0;
-  const store = {
-    collection() {
-      return { doc() { return {}; } };
-    },
-    async runTransaction(callback) {
-      return callback({
-        async get() { return { data: () => ({ photoRequests: count }) }; },
-        set(_ref, value) { count = value.photoRequests; },
-      });
-    },
-  };
-  assert.equal((await consumeDailyBudget(store, 'photos', '1')).allowed, true);
-  const blocked = await consumeDailyBudget(store, 'photos', '1');
-  assert.equal(blocked.allowed, false);
-  assert.equal(blocked.reason, 'limit');
+test('photo media is no longer tied to a daily Firestore budget', async () => {
+  const result = await consumeDailyBudget(createBudgetStore(), 'photos', '1');
+  assert.deepEqual(result, {
+    allowed: false,
+    enabled: true,
+    shared: false,
+    reason: 'invalid_budget_kind',
+  });
 });
 
 test('Google Routes requests use an independent shared daily counter', async () => {

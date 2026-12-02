@@ -24,19 +24,10 @@ function safeErrorName(error) {
     : 'Error';
 }
 
-function safeReason(reason) {
-  return typeof reason === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(reason)
-    ? reason
-    : 'unknown';
-}
-
 export function createPlacePhotoHandler({
   guard,
   fetchImage,
-  getStore,
-  consumeBudget,
   getApiKey,
-  getDailyLimit = () => process.env.PANDA_DAILY_PHOTO_LIMIT,
   createTimeoutSignal = (timeoutMs) => AbortSignal.timeout(timeoutMs),
   logFailure = (fields) => console.error(JSON.stringify(fields)),
 } = {}) {
@@ -66,23 +57,6 @@ export function createPlacePhotoHandler({
       if (!mapsKey) {
         recordPhotoFailure(logFailure, { stage, reason: 'google_maps_key_missing' });
         res.status(503).json({ error: PHOTO_DELIVERY_ERROR, code: 'photo_unavailable' });
-        return;
-      }
-
-      stage = 'daily_budget';
-      const budget = await consumeBudget(
-        getStore(),
-        'photos',
-        getDailyLimit(),
-      );
-      if (!budget.allowed) {
-        if (budget.reason !== 'limit') {
-          recordPhotoFailure(logFailure, { stage, reason: safeReason(budget.reason) });
-        }
-        res.status(budget.reason === 'limit' ? 429 : 503).json({
-          error: PHOTO_DELIVERY_ERROR,
-          code: budget.reason === 'limit' ? 'rate_limited' : 'photo_unavailable',
-        });
         return;
       }
 
