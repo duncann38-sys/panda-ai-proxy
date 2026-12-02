@@ -149,7 +149,7 @@ export async function refresh(key, loader, ttl = TTL, { signal } = {}) {
       }).catch(() => {});
     }
   })().catch(cause => {
-    failures.set(key, { until: Date.now() + 60_000, error: cause });
+    failures.set(key, { until: Date.now() + 3_000, error: cause });
     throw cause;
   }).finally(() => flights.delete(key));
   flights.set(key, request);
