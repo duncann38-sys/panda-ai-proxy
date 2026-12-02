@@ -111,15 +111,13 @@ test('Places metadata errors fail without requesting an image', async () => {
   assert.equal(calls, 1);
 });
 
-test('daily budget exhaustion during stale-reference recovery fails closed', async () => {
-  const callsByKind = { places: 0, photos: 0 };
+test('Places budget still gates metadata refresh, not photo-media delivery', async () => {
+  const callsByKind = { places: 0 };
   let providerCalls = 0;
   const service = makeService({
     consumeBudget: async (_store, kind) => {
       callsByKind[kind]++;
-      return callsByKind[kind] <= 1
-        ? { allowed: true }
-        : { allowed: false, reason: 'limit' };
+      return { allowed: callsByKind[kind] <= 1, reason: 'limit' };
     },
     fetch: async url => {
       providerCalls++;
@@ -130,7 +128,7 @@ test('daily budget exhaustion during stale-reference recovery fails closed', asy
   });
 
   await assert.rejects(service.getVenuePhotoImage('ChIJexample', 0), { status: 429 });
-  assert.deepEqual(callsByKind, { places: 2, photos: 1 });
+  assert.deepEqual(callsByKind, { places: 2 });
   assert.equal(providerCalls, 2);
 });
 

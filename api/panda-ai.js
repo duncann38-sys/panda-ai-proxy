@@ -422,6 +422,8 @@ function compactBatchVenue(venue){
     openingHours,lat:venue.lat,lng:venue.lng,phone:venue.phone,
     website:venue.website||venue.menuLink,mapsUri:venue.directionsLink||venue.mapsUri,
     photoName:venue.photoName,photoAttribution:venue.photoAttribution,
+    photoNames:Array.isArray(venue.photoNames)?venue.photoNames.slice(0,10):[],
+    photoAttributions:Array.isArray(venue.photoAttributions)?venue.photoAttributions.slice(0,10):[],
     photoCount:venue.photoCount,types:venue.types,hasMusic:venue.hasMusic,
     categories:venue.categories,distanceMeters:venue.distanceMeters,
     sourceQueries:venue.sourceQueries,cachedAt:venue.cachedAt

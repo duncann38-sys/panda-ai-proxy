@@ -46,10 +46,7 @@ function makeHandler(overrides = {}) {
         headers: { 'Content-Type': 'image/jpeg' },
       });
     },
-    getStore: () => ({ store: true }),
-    consumeBudget: async () => ({ allowed: true }),
     getApiKey: () => 'unit-test-only',
-    getDailyLimit: () => '100',
     createTimeoutSignal: () => new AbortController().signal,
     logFailure: (event) => logged.push(event),
     ...overrides,
@@ -136,20 +133,26 @@ test('upstream timeouts return 504 instead of timing out the Vercel invocation',
   assert.equal(JSON.stringify(logged).includes('timeout'), false);
 });
 
-test('daily budget storage failures stay fail-closed and are diagnosable', async () => {
-  let upstreamCalls = 0;
+test('photo requests use the 150-per-user/IP guard without a daily Firestore transaction', async () => {
+  let guardOptions;
+  let budgetCalls = 0;
   const { handler, logged } = makeHandler({
-    consumeBudget: async () => ({ allowed: false, reason: 'storage_unavailable' }),
-    fetchImage: async () => { upstreamCalls += 1; return new Response('image'); },
+    guard: (_req, _res, options) => {
+      guardOptions = options;
+      return false;
+    },
+    getStore: () => ({ store: true }),
+    consumeBudget: async () => { budgetCalls += 1; return { allowed: false, reason: 'storage_unavailable' }; },
   });
   const res = makeResponse();
 
   await handler(request(), res);
 
-  assert.equal(res.statusCode, 503);
-  assert.equal(logged[0].stage, 'daily_budget');
-  assert.equal(logged[0].reason, 'storage_unavailable');
-  assert.equal(upstreamCalls, 0);
+  assert.equal(res.statusCode, 200);
+  assert.equal(guardOptions.maxPerWindow, 150);
+  assert.equal(guardOptions.rateLimitBucket, 'google-place-photos');
+  assert.equal(budgetCalls, 0);
+  assert.equal(logged.length, 0);
 });
 
 test('guard exceptions are contained and logged without photo details', async () => {
@@ -173,14 +176,11 @@ test('missing query and missing Maps key return controlled client/service errors
   await missingName.handler(request({}), invalidRes);
   assert.equal(invalidRes.statusCode, 400);
 
-  let budgetCalls = 0;
   const noKey = makeHandler({
     getApiKey: () => '',
-    consumeBudget: async () => { budgetCalls += 1; return { allowed: true }; },
   });
   const noKeyRes = makeResponse();
   await noKey.handler(request(), noKeyRes);
   assert.equal(noKeyRes.statusCode, 503);
-  assert.equal(budgetCalls, 0);
   assert.equal(noKey.logged[0].reason, 'google_maps_key_missing');
 });
