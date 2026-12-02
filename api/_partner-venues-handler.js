@@ -89,7 +89,8 @@ export function createPartnerVenuesHandler({
       try {
         stage = 'venue_search';
         const results = await searchVenueListings(searchQuery, locationBias);
-        res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=900, stale-while-revalidate=3600');
+        // Place search responses can include expiring Google Places photo names.
+        res.setHeader('Cache-Control', 'private, no-store');
         res.status(200).json({ query: searchQuery, results });
       } catch (error) {
         sendVenueError(res, error, 'Venue search could not complete right now. Please try again.');
