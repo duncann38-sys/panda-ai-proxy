@@ -318,6 +318,24 @@ async function readDocument(store, collection, slug) {
   } catch { return null; }
 }
 
+function hasGooglePhotoReferences(venues) {
+  const fields = ['photoName', 'photoNames', 'photoAttribution', 'photoAttributions', 'photoCount', 'primaryPhotoPath'];
+  return Array.isArray(venues) && venues.some(venue =>
+    fields.some(field => venue?.[field] !== undefined && venue?.[field] !== null),
+  );
+}
+
+function withoutGooglePhotoReferences(venue) {
+  const safeVenue = { ...venue };
+  delete safeVenue.photoName;
+  delete safeVenue.photoNames;
+  delete safeVenue.photoAttribution;
+  delete safeVenue.photoAttributions;
+  delete safeVenue.photoCount;
+  delete safeVenue.primaryPhotoPath;
+  return safeVenue;
+}
+
 export function createNewOpeningsFeed({
   store, reverseGeocode, searchGrounded, hydratePlace, now = Date.now,
 }) {
@@ -335,7 +353,14 @@ export function createNewOpeningsFeed({
     const old = await readDocument(store, NEW_OPENINGS_COLLECTION, city.slug);
     const oldUpdatedAt = epoch(old?.updatedAt);
     if (Array.isArray(old?.venues) && old.venues.length > 0 && old.searchVersion === NEW_OPENINGS_SEARCH_VERSION && now() - oldUpdatedAt < NEW_OPENINGS_CACHE_MS) {
-      return { status: 'ready', venues: old.venues, updatedAt: oldUpdatedAt, newlyAddedPlaceIds: [], cached: true, diagnostics: old.diagnostics };
+      const cachedVenues = old.venues.map(withoutGooglePhotoReferences);
+      if (hasGooglePhotoReferences(old.venues)) {
+        try {
+          void store.collection(NEW_OPENINGS_COLLECTION).doc(city.slug)
+            .set({ ...old, venues: cachedVenues }, { merge: true }).catch(() => {});
+        } catch { /* Legacy cache cleanup must not delay the current response. */ }
+      }
+      return { status: 'ready', venues: cachedVenues, updatedAt: oldUpdatedAt, newlyAddedPlaceIds: [], cached: true, diagnostics: old.diagnostics };
     }
     const emptyState = await readDocument(store, NEW_OPENINGS_REFRESH_COLLECTION, city.slug);
     if (emptyState?.diagnostics?.version === 5 && epoch(emptyState?.lastEmptyAt) && now() - epoch(emptyState.lastEmptyAt) < EMPTY_RETRY_MS) {
@@ -416,7 +441,11 @@ export function createNewOpeningsFeed({
       const document = { city: city.city, country: city.country, countryCode: city.countryCode,
         citySlug: city.slug, center: { lat: city.lat, lng: city.lng }, updatedAt, searchVersion: NEW_OPENINGS_SEARCH_VERSION,
         venues: verified.slice(0, NEW_OPENINGS_MAX_MAJOR_CANDIDATES), newlyAddedPlaceIds, diagnostics };
-      await store.collection(NEW_OPENINGS_COLLECTION).doc(city.slug).set(document);
+      const cachedDocument = {
+        ...document,
+        venues: document.venues.map(withoutGooglePhotoReferences),
+      };
+      await store.collection(NEW_OPENINGS_COLLECTION).doc(city.slug).set(cachedDocument);
       if (newlyAddedPlaceIds.length) {
         const hasSearchOnlySource = verified.some(venue => venue.openingDesignation === 'panda-search-reported-new');
         const notification = { title: newlyAddedPlaceIds.length + ' new high-end openings in ' + city.city,

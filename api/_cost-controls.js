@@ -102,9 +102,27 @@ export function boundedCacheExpiry(now, localTtlMs, sourceTimestamp, sourceTtlMs
 export function placesMemoryEntry(result, sourceTimestamp) {
   return {
     ts: sourceTimestamp,
-    venues: result.venues,
+    venues: (Array.isArray(result.venues) ? result.venues : []).map(withoutGooglePhotoReferences),
     nextPageToken: result.nextPageToken || null,
   };
+}
+
+export function hasGooglePhotoReferences(venues) {
+  const fields = ['photoName', 'photoNames', 'photoAttribution', 'photoAttributions', 'photoCount', 'primaryPhotoPath'];
+  return Array.isArray(venues) && venues.some(venue =>
+    fields.some(field => venue?.[field] !== undefined && venue?.[field] !== null),
+  );
+}
+
+function withoutGooglePhotoReferences(venue) {
+  const safeVenue = { ...venue };
+  delete safeVenue.photoName;
+  delete safeVenue.photoNames;
+  delete safeVenue.photoAttribution;
+  delete safeVenue.photoAttributions;
+  delete safeVenue.photoCount;
+  delete safeVenue.primaryPhotoPath;
+  return safeVenue;
 }
 
 export function cacheablePlacesResult(result) {

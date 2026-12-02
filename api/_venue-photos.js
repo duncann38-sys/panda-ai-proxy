@@ -7,6 +7,8 @@ import { safePublicError } from './_public-errors.js';
 const GOOGLE_DETAILS_URL = 'https://places.googleapis.com/v1/places';
 const GOOGLE_PHOTO_FIELD_MASK = 'photos.name,photos.authorAttributions';
 const MAX_VENUE_PHOTOS = 10;
+const DEFAULT_PHOTO_DIMENSION = 900;
+const MAX_PHOTO_DIMENSION = 1600;
 const VALID_PLACE_ID = /^[A-Za-z0-9_-]{8,256}$/;
 let _db = null;
 let _dbTried = false;
@@ -116,13 +118,18 @@ export function createVenuePhotoService({
     return fetch(url, { headers: { 'X-Goog-Api-Key': getApiKey() } }, { retries: 0 });
   }
 
-  async function getVenuePhotoImage(placeId, photoIndex) {
+  async function getVenuePhotoImage(placeId, photoIndex, requestedDimension = DEFAULT_PHOTO_DIMENSION) {
+    const dimension = Number(requestedDimension);
+    if (!Number.isInteger(dimension) || dimension < 1 || dimension > MAX_PHOTO_DIMENSION) {
+      throw requestError('Choose a valid Google venue photo size.', 400);
+    }
     let photos = await getVenuePhotos(placeId);
     let photo = photos[photoIndex];
     if (!photo) throw requestError('This venue does not have that Google photo.', 404);
 
     let response = await fetchBudgetedPhoto(
-      'https://places.googleapis.com/v1/' + encodeURI(photo.name) + '/media?maxHeightPx=900',
+      'https://places.googleapis.com/v1/' + encodeURI(photo.name)
+        + '/media?maxHeightPx=' + dimension + '&maxWidthPx=' + dimension,
     );
     if ([400, 404, 410].includes(response.status)) {
       // A photo name may expire. Fetch current metadata once, then retry only once.
@@ -130,7 +137,8 @@ export function createVenuePhotoService({
       photo = photos[photoIndex];
       if (!photo) throw requestError('This venue does not have that Google photo.', 404);
       response = await fetchBudgetedPhoto(
-        'https://places.googleapis.com/v1/' + encodeURI(photo.name) + '/media?maxHeightPx=900',
+        'https://places.googleapis.com/v1/' + encodeURI(photo.name)
+        + '/media?maxHeightPx=' + dimension + '&maxWidthPx=' + dimension,
       );
     }
     if (!response.ok) {

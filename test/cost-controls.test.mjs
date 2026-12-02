@@ -45,11 +45,16 @@ test('successful empty searches remain cacheable but provider failures and budge
 });
 
 test('Places memory entries preserve the provider or Firestore timestamp', () => {
-  const result = { venues: [{ id: 'a' }], nextPageToken: 'next' };
+  const result = { venues: [{
+    id: 'a',
+    photoName: 'places/example/photos/temporary',
+    photoNames: [{ name: 'places/example/photos/temporary', attribution: 'Photo author' }],
+    photoAttribution: 'Photo author',
+  }], nextPageToken: 'next' };
   const sourceTimestamp = 1_000_000;
   const entry = placesMemoryEntry(result, sourceTimestamp);
   assert.equal(entry.ts, sourceTimestamp);
-  assert.equal(entry.venues, result.venues);
+  assert.deepEqual(entry.venues, [{ id: 'a' }]);
   assert.equal(entry.nextPageToken, 'next');
   assert.equal(boundedCacheExpiry(sourceTimestamp + 29 * 60_000, 30 * 60_000, entry.ts, 30 * 60_000), sourceTimestamp + 30 * 60_000);
 });

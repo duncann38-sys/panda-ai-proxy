@@ -95,13 +95,22 @@ test('list requests exclude all expensive details, retain only a cover reference
   assert.equal(result.venues[0].rating, undefined);
   assert.equal(result.venues[0].openNow, undefined);
 });
-test('a second server instance reuses the shared location cache with zero Google calls', async () => {
+test('a second server instance reuses venue facts without retaining Google photo references', async () => {
   const first = setup();
   await first.search(body);
   const second = setup({store: first.store});
   const result = await second.search(body);
   assert.equal(second.calls(), 0);
   assert.equal(result.cached, true);
+  assert.equal(result.venues[0].photoName, undefined);
+  assert.equal(result.venues[0].photoAttribution, undefined);
+  for (const collection of ['discovery_cover_searches_v1', 'discovery_cover_venues_v1']) {
+    const stored = [...first.store.table(collection).values()];
+    assert.ok(stored.length > 0);
+    assert.equal(stored.some(value =>
+      value.venue?.photoName || value.venue?.photoNames || value.photoName || value.photoNames,
+    ), false);
+  }
 });
 test('different locations and pages have separate cache keys', () => {
   const key = value => discoveryKey(discoveryRequest(value));

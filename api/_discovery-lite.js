@@ -110,6 +110,24 @@ function isGoogleVenue(venue) {
     && !/openstreetmap/i.test(String(venue.sourceAttribution || '')));
 }
 
+function hasGooglePhotoReferences(venues) {
+  const fields = ['photoName', 'photoNames', 'photoAttribution', 'photoAttributions', 'photoCount', 'primaryPhotoPath'];
+  return Array.isArray(venues) && venues.some(venue =>
+    fields.some(field => venue?.[field] !== undefined && venue?.[field] !== null),
+  );
+}
+
+function withoutGooglePhotoReferences(venue) {
+  const safeVenue = { ...venue };
+  delete safeVenue.photoName;
+  delete safeVenue.photoNames;
+  delete safeVenue.photoAttribution;
+  delete safeVenue.photoAttributions;
+  delete safeVenue.photoCount;
+  delete safeVenue.primaryPhotoPath;
+  return safeVenue;
+}
+
 // Separate from partner records: Google refreshes must never overwrite billing,
 // paid placement, owner-supplied content or enrollment documents.
 export function createDiscoveryService({
@@ -131,7 +149,9 @@ export function createDiscoveryService({
     for (const entry of memory.values()) {
       if (fresh(entry.ts, now())) {
         for (const venue of entry.venues) {
-          if (isGoogleVenue(venue)) candidates.set(venue.id, { ...venue, cachedAt: entry.ts });
+          if (isGoogleVenue(venue)) candidates.set(venue.id, {
+            ...withoutGooglePhotoReferences(venue), cachedAt: entry.ts,
+          });
         }
       }
     }
@@ -147,7 +167,14 @@ export function createDiscoveryService({
         for (const doc of snapshot.docs) {
           const data = doc.data();
           if (fresh(data.last_updated, now()) && isGoogleVenue(data.venue)) {
-            candidates.set(doc.id, { ...data.venue, cachedAt: data.last_updated });
+            const safeVenue = withoutGooglePhotoReferences(data.venue);
+            if (hasGooglePhotoReferences([data.venue])) {
+              try {
+                void store.collection(VENUES).doc(doc.id)
+                  .set({ venue: safeVenue }, { merge: true }).catch(() => {});
+              } catch { /* Legacy cache cleanup must not delay live discovery. */ }
+            }
+            candidates.set(doc.id, { ...safeVenue, cachedAt: data.last_updated });
           }
         }
       } catch { warn('Discovery local fallback storage unavailable.'); }
@@ -175,14 +202,27 @@ export function createDiscoveryService({
     let saved = persistFullContent ? memory.get(key) : null;
     if (persistFullContent && !saved && store) {
       try {
-        const doc = await store.collection(SEARCHES).doc(key).get();
-        if (doc.exists) saved = doc.data();
+        const ref = store.collection(SEARCHES).doc(key);
+        const doc = await ref.get();
+        if (doc.exists) {
+          const raw = doc.data();
+          saved = {
+            ...raw,
+            venues: Array.isArray(raw?.venues) ? raw.venues.map(withoutGooglePhotoReferences) : [],
+          };
+          if (hasGooglePhotoReferences(raw?.venues)) {
+            try { void ref.set(saved, { merge: true }).catch(() => {}); }
+            catch { /* Legacy cache cleanup must not delay live discovery. */ }
+          }
+        }
       } catch { warn('Discovery search cache unavailable.'); }
     }
     if (saved && fresh(saved.ts, now()) && Array.isArray(saved.venues)) {
-      memory.set(key, saved);
+      const safeVenues = saved.venues.map(withoutGooglePhotoReferences);
+      const safeEntry = { ...saved, venues: safeVenues };
+      memory.set(key, safeEntry);
       return {
-        venues: located(saved.venues.filter(isGoogleVenue), request),
+        venues: located(safeVenues.filter(isGoogleVenue), request),
         nextPageToken: saved.nextPageToken || null,
         cached: true,
         dataMode: 'cached',
@@ -245,14 +285,18 @@ export function createDiscoveryService({
       };
     }
     const ts = now();
-    const entry = { ts, venues, nextPageToken: request.searchMode === 'nearby' ? null : data.nextPageToken || null };
+    const entry = {
+      ts,
+      venues: venues.map(withoutGooglePhotoReferences),
+      nextPageToken: request.searchMode === 'nearby' ? null : data.nextPageToken || null,
+    };
     memory.delete(key);
     memory.set(key, entry);
     while (memory.size > 200) memory.delete(memory.keys().next().value);
     try {
       const batch = store.batch();
       batch.set(store.collection(SEARCHES).doc(key), { ...entry, expiresAt: new Date(ts + DISCOVERY_TTL_MS) });
-      for (const venue of venues) {
+      for (const venue of entry.venues) {
         batch.set(store.collection(VENUES).doc(venue.id), {
           venue, lat: venue.lat, lng: venue.lng, last_updated: ts,
           expiresAt: new Date(ts + DISCOVERY_TTL_MS),

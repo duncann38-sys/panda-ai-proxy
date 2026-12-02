@@ -14,6 +14,8 @@ function makeService({ fetch, consumeBudget = async () => ({ allowed: true }), r
     'GOOGLE_DETAILS_URL',
     'GOOGLE_PHOTO_FIELD_MASK',
     'MAX_VENUE_PHOTOS',
+    'DEFAULT_PHOTO_DIMENSION',
+    'MAX_PHOTO_DIMENSION',
     'requestError',
     'process',
     'Buffer',
@@ -22,6 +24,8 @@ function makeService({ fetch, consumeBudget = async () => ({ allowed: true }), r
     'https://places.googleapis.com/v1/places',
     'photos.name,photos.authorAttributions',
     10,
+    900,
+    1600,
     requestError,
     process,
     Buffer,
@@ -143,6 +147,21 @@ test('current metadata preserves Google photo attribution for the response', asy
     'utf8',
   );
   assert.match(endpoint, /attribution:\s*photo\.attribution/);
+});
+
+test('full-detail image requests can request a crisp bounded size', async () => {
+  const urls = [];
+  const service = makeService({
+    fetch: async url => {
+      urls.push(String(url));
+      return String(url).includes('/media?')
+        ? photoImage()
+        : photoMetadata('places/example/photos/current');
+    },
+  });
+
+  await service.getVenuePhotoImage('ChIJexample', 0, 1600);
+  assert.match(urls[1], /maxHeightPx=1600&maxWidthPx=1600/);
 });
 
 test('photo references are not stored in metadata or shared venue-search caches', async () => {

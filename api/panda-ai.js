@@ -36,6 +36,7 @@ import {
   consumeClientDailyBudget,
   consumeDailyBudget,
   placesMemoryEntry,
+  hasGooglePhotoReferences,
   recordCostEvent,
   readSharedGeminiCall,
   requestFingerprint,
@@ -358,12 +359,18 @@ async function searchVenues(query,lat,lng,pageToken,openNow){
         const d=snap.data();
         const sourceTimestamp=Number(d?.ts);
         const age=Date.now()-sourceTimestamp;
+        const safeEntry=placesMemoryEntry({venues:d?.venues,nextPageToken:d?.nextPageToken},sourceTimestamp);
+        if(hasGooglePhotoReferences(d?.venues)){
+          void store.collection(CACHE_COLLECTION).doc(key).set({
+            ...safeEntry,q:d?.q||'',
+          }).catch(()=>{});
+        }
         if(d && Array.isArray(d.venues) && d.venues.length
           && Number.isFinite(sourceTimestamp) && age>=0 && age<QUOTA_STALE_TTL_MS){
-          staleResult={venues:withDistances(d.venues,lat,lng),nextPageToken:null,cached:true,staleAt:sourceTimestamp};
+          staleResult={venues:withDistances(safeEntry.venues,lat,lng),nextPageToken:null,cached:true,staleAt:sourceTimestamp};
         }
         if(d && Number.isFinite(sourceTimestamp) && age>=0 && age<CACHE_TTL_MS){
-          const result={venues:withDistances(d.venues,lat,lng),nextPageToken:d.nextPageToken||null,cached:true};
+          const result={venues:withDistances(safeEntry.venues,lat,lng),nextPageToken:d.nextPageToken||null,cached:true};
           writeMemoryCache(memoryKey,result,sourceTimestamp);
           recordCostEvent('places_cache_hit',{layer:'firestore'});
           return result;
@@ -386,9 +393,7 @@ async function searchVenues(query,lat,lng,pageToken,openNow){
   if(store && key && fresh.venues.length){
     try{
       await store.collection(CACHE_COLLECTION).doc(key).set({
-        ts: fetchedAt,
-        venues: fresh.venues,
-        nextPageToken: fresh.nextPageToken||null,
+        ...placesMemoryEntry(fresh,fetchedAt),
         q: (query||'').slice(0,120)
       });
     }catch(e){ }

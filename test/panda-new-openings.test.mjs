@@ -190,7 +190,8 @@ test('keeps search-only evidence visibly labeled when Google supplies queries wi
 
 test('coalesces concurrent refreshes and stores only verified Place results', async () => {
   const store = makeStore(); let searches = 0;
-  const place = { id: 'ChI12345678901234567890', displayName: { text: 'Noma New' }, formattedAddress: 'Oslo, Norway', location: { latitude: 59.9, longitude: 10.7 }, businessStatus: 'OPERATIONAL', priceLevel: 'PRICE_LEVEL_EXPENSIVE', rating: 4.6, userRatingCount: 25, photos: [] };
+  const place = { id: 'ChI12345678901234567890', displayName: { text: 'Noma New' }, formattedAddress: 'Oslo, Norway', location: { latitude: 59.9, longitude: 10.7 }, businessStatus: 'OPERATIONAL', priceLevel: 'PRICE_LEVEL_EXPENSIVE', rating: 4.6, userRatingCount: 25,
+    photos: [{ name: 'places/ChI12345678901234567890/photos/current', authorAttributions: [{ displayName: 'Photo author' }] }] };
   const feed = createNewOpeningsFeed({ store, reverseGeocode,
     searchGrounded: async () => { searches++; await new Promise(resolve => setTimeout(resolve, 20)); return { ok: true, text: JSON.stringify([candidate]), groundingMetadata: { groundingChunks: [source] } }; },
     hydratePlace: async () => [place], now: () => NOW,
@@ -199,7 +200,13 @@ test('coalesces concurrent refreshes and stores only verified Place results', as
   assert.equal(searches, 1); assert.equal(a.venues.length, 1); assert.equal(b.venues.length, 1);
   assert.equal(a.venues[0].openingSourceUrl, source.web.uri);
   assert.equal(a.venues[0].openingDesignation, 'panda-verified-new');
+  assert.equal(a.venues[0].photoName, 'places/ChI12345678901234567890/photos/current');
+  assert.equal(a.venues[0].photoAttribution, 'Photo author');
   assert.equal(store.docs.has('new_openings_by_city/oslo-no'), true);
+  const storedVenue = store.docs.get('new_openings_by_city/oslo-no').venues[0];
+  assert.equal(storedVenue.photoName, undefined);
+  assert.equal(storedVenue.photoNames, undefined);
+  assert.equal(storedVenue.photoAttribution, undefined);
 });
 
 test('keeps the last positive cache if an expired refresh finds no verified candidates', async () => {
