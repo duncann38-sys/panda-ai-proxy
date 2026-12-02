@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Writable } from 'node:stream';
 import { createPlacePhotoHandler } from '../api/_place-photo-handler.js';
 
 function makeResponse() {
@@ -23,6 +24,27 @@ function makeResponse() {
       return this;
     },
   };
+}
+
+function makeStreamingResponse() {
+  const chunks = [];
+  const response = new Writable({
+    write(chunk, _encoding, callback) {
+      chunks.push(Buffer.from(chunk));
+      callback();
+    },
+  });
+  response.headers = {};
+  response.statusCode = 200;
+  response.setHeader = function setHeader(name, value) {
+    this.headers[name.toLowerCase()] = value;
+  };
+  response.status = function status(code) {
+    this.statusCode = code;
+    return this;
+  };
+  response.getBody = () => Buffer.concat(chunks);
+  return response;
 }
 
 function request(query = { name: 'places/ChIJexample/photos/reference' }) {
@@ -116,6 +138,30 @@ test('max=400 is valid and remains an uncached Google photo request', async () =
   assert.equal(res.statusCode, 200);
   assert.match(calls[0][0], /maxWidthPx=400&maxHeightPx=400$/);
   assert.equal(res.headers['cache-control'], 'private, no-store');
+});
+
+test('Google photo response is streamed to the client without enabling caching', async () => {
+  const { handler } = makeHandler({
+    fetchImage: async () => new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array([1, 2]));
+          controller.enqueue(new Uint8Array([3]));
+          controller.close();
+        },
+      }),
+      { headers: { 'Content-Type': 'image/jpeg' } },
+    ),
+  });
+  const res = makeStreamingResponse();
+
+  await handler(request(), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers['content-type'], 'image/jpeg');
+  assert.equal(res.headers['cache-control'], 'private, no-store');
+  assert.deepEqual(res.getBody(), Buffer.from([1, 2, 3]));
+  assert.equal(res.writableEnded, true);
 });
 
 test('upstream timeouts return 504 instead of timing out the Vercel invocation', async () => {
