@@ -1,4 +1,4 @@
-import { applyGuard, INTERACTIVE_MAX_PER_MINUTE } from './_guard.js';
+import { applyGuard, PARTNER_MAX_PER_MINUTE } from './_guard.js';
 import { createHash } from 'node:crypto';
 import admin from 'firebase-admin';
 import { boundedCacheExpiry, consumeDailyBudget, recordCostEvent } from './_cost-controls.js';
@@ -282,7 +282,7 @@ async function googleJson(url, options, fallbackMessage, budgetKind = null, budg
 export function applyVenueGuard(req, res, {
   limit = true,
   rateLimitBucket = 'partner-venue-reads',
-  maxPerWindow = INTERACTIVE_MAX_PER_MINUTE,
+  maxPerWindow = PARTNER_MAX_PER_MINUTE,
 } = {}) {
   return applyGuard(req, res, {
     methods: ['GET', 'OPTIONS'],
