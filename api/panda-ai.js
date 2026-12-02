@@ -10,7 +10,7 @@ import { venueCardReply } from './_panda-card-reply.js';
 import { quickVenueShortcut, matchesQuickVenueShortcut, compareQuickVenueRatings } from './_panda-shortcuts.js';
 import admin from 'firebase-admin';
 import { createSandboxHttpHandler, isSandboxReservationRequest } from './_panda-sandbox-http.js';
-import { applyGuard, INTERACTIVE_MAX_PER_MINUTE } from './_guard.js';
+import { applyGuard, PANDA_AI_MAX_PER_MINUTE } from './_guard.js';
 import { answerOutingRequest } from './_panda-outing-intent.js';
 import { officialProgrammes } from './_panda-programmes.js';
 import { quickChatReply, shouldUseConversationalModel, wantsOpenNow, ambiguousClub, buildChatInstruction, safeProviderFailure, redactedProviderMessage, safeDegradedText, isDirectVenueRequest, isWeatherQuestion, extractWeatherArea, isEventSearchQuestion, isPriceLookupQuestion, isFeelGoodNewsQuestion, reserveEventGroundingBudget, settleEventGroundingBudget, sessionVenueQuery, filterSessionVenues, maySearchVenues, isSessionVenueTransitFollowUp } from './_panda-chat-policy.js';
@@ -850,7 +850,7 @@ export default async function handler(req,res){
     methods:['GET','POST','OPTIONS'],
     limit:true,
     rateLimitBucket:'panda-ai',
-    maxPerWindow:INTERACTIVE_MAX_PER_MINUTE,
+    maxPerWindow:PANDA_AI_MAX_PER_MINUTE,
   })) return;
   if (isSandboxReservationRequest(req)) {
     return createSandboxHttpHandler({getDb:db,verifyIdToken:token=>admin.auth().verifyIdToken(token,true)})(req,res);
