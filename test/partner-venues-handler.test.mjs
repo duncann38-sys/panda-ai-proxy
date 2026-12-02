@@ -60,6 +60,22 @@ test('missing query data returns a controlled client error instead of throwing',
   assert.equal(res.body.error, 'Enter a venue name or UK area between 2 and 120 characters.');
 });
 
+test('venue search results with Google photo references are never cached', async () => {
+  const { handler } = makeHandler({
+    searchVenueListings: async () => [{
+      id: 'ChIJexample',
+      photoNames: [{ name: 'places/ChIJexample/photos/current', attribution: 'Photo author' }],
+    }],
+  });
+  const res = makeResponse();
+
+  await handler({ query: { query: 'Cinnamon Kitchen' } }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers['cache-control'], 'private, no-store');
+  assert.equal(res.body.results[0].photoNames[0].name, 'places/ChIJexample/photos/current');
+});
+
 test('failed live Banging feed responses are not cached and can retry quickly', async () => {
   const { handler, logged } = makeHandler({
     getBangingDirectory: async () => { throw Object.assign(new Error('upstream detail'), { status: 502 }); },
