@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { PHOTO_MAX_PER_MINUTE } from './_guard.js';
 
 const GOOGLE_PHOTO_TIMEOUT_MS = 8_000;
 const PHOTO_DELIVERY_ERROR = 'Google photo delivery is temporarily unavailable.';
@@ -43,7 +44,7 @@ export function createPlacePhotoHandler({
         methods: ['GET', 'OPTIONS'],
         limit: true,
         rateLimitBucket: 'google-place-photos',
-        maxPerWindow: 150,
+        maxPerWindow: PHOTO_MAX_PER_MINUTE,
       })) return;
 
       const query = req?.query || {};

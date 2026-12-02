@@ -34,3 +34,31 @@ test('new clients are admitted immediately after saturated windows expire', () =
   assert.equal(rateLimited(request('203.0.113.50'), start + 60_001), false);
   resetRateLimitForTests();
 });
+
+test('interactive and photo buckets allow normal request bursts then limit abuse', () => {
+  resetRateLimitForTests();
+  const interactive = request('192.0.2.20');
+  for (let count = 0; count < 120; count += 1) {
+    assert.equal(rateLimited(interactive, 2_000_000, {
+      bucket: 'interactive',
+      maxPerWindow: 120,
+    }), false);
+  }
+  assert.equal(rateLimited(interactive, 2_000_000, {
+    bucket: 'interactive',
+    maxPerWindow: 120,
+  }), true);
+
+  const photos = request('192.0.2.21');
+  for (let count = 0; count < 600; count += 1) {
+    assert.equal(rateLimited(photos, 2_000_001, {
+      bucket: 'photos',
+      maxPerWindow: 600,
+    }), false);
+  }
+  assert.equal(rateLimited(photos, 2_000_001, {
+    bucket: 'photos',
+    maxPerWindow: 600,
+  }), true);
+  resetRateLimitForTests();
+});

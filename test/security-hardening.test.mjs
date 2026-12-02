@@ -32,23 +32,33 @@ test('public seed status omits operational schedule, limits, and cluster names',
 });
 
 test('public photo and venue handlers enable the shared rate limiter', async () => {
-  const [venueLive, venuePhotos, placePhoto, photoHandler] = await Promise.all([
+  const [venueLive, venuePhotos, placePhoto, photoHandler, pandaAi] = await Promise.all([
     readApi('_venue-live.js'),
     readApi('_venue-photos.js'),
     readApi('place-photo.js'),
     readApi('_place-photo-handler.js'),
+    readApi('panda-ai.js'),
   ]);
-  assert.match(venueLive, /applyVenueGuard\(req,\s*res,\s*\{\s*limit\s*=\s*true\s*\}/);
+  assert.match(venueLive, /maxPerWindow\s*=\s*INTERACTIVE_MAX_PER_MINUTE/);
   assert.match(venuePhotos, /methods:\s*\['GET',\s*'OPTIONS'\],\s*limit:\s*true/);
+  assert.match(venuePhotos, /maxPerWindow:\s*PHOTO_MAX_PER_MINUTE/);
   assert.match(placePhoto, /createPlacePhotoHandler/);
   assert.match(photoHandler, /methods:\s*\['GET',\s*'OPTIONS'\],\s*limit:\s*true/);
+  assert.match(pandaAi, /maxPerWindow:INTERACTIVE_MAX_PER_MINUTE/);
+  assert.match(pandaAi, /rateLimitBucket:'panda-ai'/);
 });
 
-test('every low-level Places and Routes call is budgeted before provider fetch', async () => {
-  const venueLive = await readApi('_venue-live.js');
+test('interactive Places calls rely on Google quotas; Routes retain their shared budget', async () => {
+  const [venueLive, pandaAi] = await Promise.all([
+    readApi('_venue-live.js'),
+    readApi('panda-ai.js'),
+  ]);
   assert.equal((venueLive.match(/^\s*'places',\s*$/gm) || []).length, 4);
   assert.equal((venueLive.match(/^\s*'routes',\s*$/gm) || []).length, 3);
-  assert.match(venueLive, /consumeDailyBudget\(budgetStore \|\| db\(\), budgetKind, limit\)/);
+  assert.match(venueLive, /if \(budgetKind === 'routes'\)/);
+  assert.doesNotMatch(venueLive, /PANDA_DAILY_PLACES_LIMIT/);
+  assert.doesNotMatch(pandaAi, /consumeDailyBudget\(db\(\),\s*['"]places['"]/);
+  assert.doesNotMatch(pandaAi, /PANDA_DAILY_PLACES_LIMIT/);
   assert.match(venueLive, /process\.env\.PANDA_DAILY_ROUTES_LIMIT/);
 });
 
@@ -58,15 +68,15 @@ test('photo metadata is fetched on demand and photo media is never cached', asyn
     readApi('place-photo.js'),
   ]);
   assert.doesNotMatch(venuePhotos, /venue_photo_cache_v1|photoCache|inFlightPhotos/);
+  assert.doesNotMatch(venuePhotos, /consumeDailyBudget|PANDA_DAILY_PLACES_LIMIT|FIREBASE_SERVICE_ACCOUNT/);
   assert.match(venuePhotos, /let photos = await getVenuePhotos\(placeId\)/);
-  assert.match(venuePhotos, /process\.env\.PANDA_DAILY_PLACES_LIMIT/);
   assert.doesNotMatch(venuePhotos, /PANDA_DAILY_PHOTO_LIMIT|fetchBudgetedPhoto/);
   assert.match(venuePhotos, /async function fetchPhotoMedia\(url\)/);
   assert.match(venuePhotos, /retries:\s*0/);
-  assert.match(venuePhotos, /maxPerWindow:\s*150/);
+  assert.match(venuePhotos, /maxPerWindow:\s*PHOTO_MAX_PER_MINUTE/);
   assert.doesNotMatch(venuePhotos.slice(venuePhotos.indexOf('async function fetchPhotoMedia'), venuePhotos.indexOf('async function getVenuePhotoImage')), /consumeBudget/);
   const placePhotoHandler = await readApi('_place-photo-handler.js');
-  assert.match(placePhotoHandler, /maxPerWindow:\s*150/);
+  assert.match(placePhotoHandler, /maxPerWindow:\s*PHOTO_MAX_PER_MINUTE/);
   assert.match(placePhotoHandler, /Cache-Control', 'private, no-store'/);
   assert.doesNotMatch(placePhotoHandler, /consumeBudget|getStore|PANDA_DAILY_PHOTO_LIMIT/);
 });

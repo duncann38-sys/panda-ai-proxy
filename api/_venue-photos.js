@@ -1,6 +1,5 @@
-import { applyGuard } from './_guard.js';
-import admin from 'firebase-admin';
-import { consumeDailyBudget, recordCostEvent } from './_cost-controls.js';
+import { applyGuard, PHOTO_MAX_PER_MINUTE } from './_guard.js';
+import { recordCostEvent } from './_cost-controls.js';
 import { fetchPhoto } from './_photo-fetch.js';
 import { safePublicError } from './_public-errors.js';
 
@@ -10,25 +9,6 @@ const MAX_VENUE_PHOTOS = 10;
 const DEFAULT_PHOTO_DIMENSION = 900;
 const MAX_PHOTO_DIMENSION = 1600;
 const VALID_PLACE_ID = /^[A-Za-z0-9_-]{8,256}$/;
-let _db = null;
-let _dbTried = false;
-
-function db() {
-  if (_dbTried) return _db;
-  _dbTried = true;
-  try {
-    if (!process.env.FIREBASE_SERVICE_ACCOUNT) return (_db = null);
-    if (!admin.apps.length) {
-      admin.initializeApp({
-        credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)),
-      });
-    }
-    _db = admin.firestore();
-  } catch {
-    _db = null;
-  }
-  return _db;
-}
 
 function requestError(message, status) {
   const error = new Error(message);
@@ -43,7 +23,12 @@ function apiKey() {
 }
 
 export function applyVenuePhotoGuard(req, res) {
-  return applyGuard(req, res, { methods: ['GET', 'OPTIONS'], limit: true, rateLimitBucket: 'google-place-photos', maxPerWindow: 150 });
+  return applyGuard(req, res, {
+    methods: ['GET', 'OPTIONS'],
+    limit: true,
+    rateLimitBucket: 'google-place-photos',
+    maxPerWindow: PHOTO_MAX_PER_MINUTE,
+  });
 }
 
 export function isValidPlaceId(value) {
@@ -56,24 +41,11 @@ export function sendVenuePhotoError(res, error) {
 }
 
 export function createVenuePhotoService({
-  getStore,
-  consumeBudget,
   recordCost,
   fetch,
   getApiKey,
 }) {
   async function getVenuePhotos(placeId) {
-    const budget = await consumeBudget(
-      getStore(),
-      'places',
-      process.env.PANDA_DAILY_PLACES_LIMIT,
-    );
-    if (!budget.allowed) {
-      throw requestError(
-        'Google venue photos are unavailable right now.',
-        budget.reason === 'limit' ? 429 : 503,
-      );
-    }
     recordCost('photo_metadata_provider_call');
     const response = await fetch(
       GOOGLE_DETAILS_URL + '/' + encodeURIComponent(placeId),
@@ -147,8 +119,6 @@ export function createVenuePhotoService({
 }
 
 const photoService = createVenuePhotoService({
-  getStore: db,
-  consumeBudget: consumeDailyBudget,
   recordCost: recordCostEvent,
   fetch: fetchPhoto,
   getApiKey: apiKey,
