@@ -1,3 +1,6 @@
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+
 const GOOGLE_PHOTO_TIMEOUT_MS = 8_000;
 const PHOTO_DELIVERY_ERROR = 'Google photo delivery is temporarily unavailable.';
 
@@ -90,10 +93,23 @@ export function createPlacePhotoHandler({
       }
 
       stage = 'image_body';
-      const body = Buffer.from(await response.arrayBuffer());
       res.setHeader('Content-Type', response.headers.get('content-type') || 'image/jpeg');
+      if (response.body && typeof res.write === 'function') {
+        res.status(200);
+        await pipeline(Readable.fromWeb(response.body), res);
+        return;
+      }
+      const body = Buffer.from(await response.arrayBuffer());
       res.status(200).send(body);
     } catch (error) {
+      if (res.headersSent) {
+        recordPhotoFailure(logFailure, {
+          stage,
+          errorName: safeErrorName(error),
+        });
+        if (!res.destroyed && typeof res.destroy === 'function') res.destroy(error);
+        return;
+      }
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
       recordPhotoFailure(logFailure, {
         stage,
