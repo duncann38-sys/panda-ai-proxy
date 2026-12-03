@@ -47,3 +47,18 @@ test('known London areas are geocoded with a London qualifier', () => {
   assert.equal(plannerAreaGeocodeQuery('Sutton in Ashfield'), 'Sutton in Ashfield');
   assert.match(apiSource, /geocodeArea\(plannerAreaGeocodeQuery\(plannerArea\)\)/);
 });
+
+test('Planner search returns meal service flags and local opening periods', () => {
+  for (const field of [
+    'places.servesBreakfast',
+    'places.servesBrunch',
+    'places.servesLunch',
+    'places.servesDinner',
+    'places.servesCocktails',
+    'places.utcOffsetMinutes',
+    'places.currentOpeningHours.periods',
+    'places.regularOpeningHours.periods',
+  ]) assert.ok(apiSource.includes(field), `Planner Places field ${field} is requested`);
+  assert.match(apiSource, /currentOpeningPeriods:p\.currentOpeningHours\?\.periods/);
+  assert.match(apiSource, /regularOpeningPeriods:p\.regularOpeningHours\?\.periods/);
+});
