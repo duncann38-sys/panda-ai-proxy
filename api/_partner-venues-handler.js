@@ -38,15 +38,17 @@ export function createPartnerVenuesHandler({
         const origin = readCoordinates(query);
         const area = typeof query.area === 'string' ? query.area.trim() : '';
         const mode = query.mode;
-        const budget = Number(query.budget);
+        const morningOption = query.morningOption === 'proper-brekkie' ? 'proper-brekkie' : 'on-the-go';
         if ((!origin && !area) || area.length > 80 || !['morning', 'lunch', 'night'].includes(mode) ||
-          ![1, 2, 3, 4].includes(budget) || !['near', 'wide'].includes(query.stage)) {
-          res.status(400).json({ error: 'Choose a planner area, mode and price.' });
+          !['near', 'wide'].includes(query.stage)) {
+          res.status(400).json({ error: 'Choose a planner area and mode.' });
           return;
         }
         try {
           stage = 'planner_directory';
-          const body = await getPlannerPool({ origin, area, mode, budget, wide: query.stage === 'wide' });
+          const body = await getPlannerPool({
+            origin, area, mode, morningOption, wide: query.stage === 'wide',
+          });
           res.setHeader('Cache-Control', 'private, max-age=60');
           res.status(200).json(body);
         } catch (error) {

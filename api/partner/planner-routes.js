@@ -2,6 +2,7 @@ import {
   applyVenueGuard,
   getPlannerRouteDurations,
   isValidPlaceId,
+  readCoordinates,
   sendVenueError,
 } from '../_venue-live.js';
 import { PLANNER_ROUTE_DESTINATION_LIMIT } from '../_planner-route-matrix.js';
@@ -10,6 +11,7 @@ export default async function handler(req, res) {
   if (applyVenueGuard(req, res, { limit: true })) return;
 
   const originPlaceId = String(req.query.originPlaceId || '');
+  const originCoordinates = readCoordinates(req.query);
   const destinationIds = String(req.query.destinationPlaceIds || '')
     .split(',')
     .filter(Boolean);
@@ -22,7 +24,7 @@ export default async function handler(req, res) {
         ? 'DRIVE'
         : '';
   if (
-    !isValidPlaceId(originPlaceId)
+    !(isValidPlaceId(originPlaceId) || originCoordinates)
     || destinationIds.length < 1
     || destinationIds.length > PLANNER_ROUTE_DESTINATION_LIMIT
     || destinationIds.some((placeId) => !isValidPlaceId(placeId))
@@ -34,7 +36,7 @@ export default async function handler(req, res) {
 
   try {
     const durations = await getPlannerRouteDurations(
-      { placeId: originPlaceId },
+      isValidPlaceId(originPlaceId) ? { placeId: originPlaceId } : originCoordinates,
       destinationIds,
       travelMode,
     );
