@@ -1,4 +1,5 @@
 import { applyGuard, PARTNER_MAX_PER_MINUTE } from './_guard.js';
+import { plannerRouteMatrixDurations, PLANNER_ROUTE_DESTINATION_LIMIT } from './_planner-route-matrix.js';
 import { createHash } from 'node:crypto';
 import admin from 'firebase-admin';
 import { boundedCacheExpiry, consumeDailyBudget, recordCostEvent } from './_cost-controls.js';
@@ -785,6 +786,45 @@ export async function getBangingTransitDurations(origin, destinations, { signal,
       ? Math.ceil(seconds / 60) : null;
   });
 }
+
+export async function getPlannerRouteDurations(origin, destinationIds, travelMode, { signal, timeoutMs = 10_000 } = {}) {
+  if (
+    !Array.isArray(destinationIds)
+    || destinationIds.length < 1
+    || destinationIds.length > PLANNER_ROUTE_DESTINATION_LIMIT
+    || destinationIds.some((placeId) => !isValidPlaceId(placeId))
+    || !['WALK', 'TRANSIT', 'DRIVE'].includes(travelMode)
+  ) throw requestError('Invalid Planner route request.', 400);
+
+  const originWaypoint = routeWaypoint(origin);
+  const destinations = destinationIds.map((placeId) => ({ waypoint: { placeId } }));
+  recordCostEvent('planner_route_matrix', { elements: destinations.length });
+  const payload = await googleJson(
+    'https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix',
+    {
+      method: 'POST',
+      signal,
+      timeoutMs,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey(),
+        'X-Goog-FieldMask': 'originIndex,destinationIndex,duration,condition,status',
+      },
+      body: JSON.stringify({
+        origins: [{ waypoint: originWaypoint }],
+        destinations,
+        travelMode,
+        ...(travelMode === 'DRIVE'
+          ? { routingPreference: 'TRAFFIC_AWARE', departureTime: new Date().toISOString() }
+          : travelMode === 'TRANSIT' ? { departureTime: new Date().toISOString() } : {}),
+      }),
+    },
+    'Planner route verification is unavailable right now.',
+    'routes',
+  );
+  return plannerRouteMatrixDurations(payload, destinationIds);
+}
+
 
 export async function getTransitRoute(origin, destination, { includeLive = true, maxMinutes = Infinity, signal } = {}) {
     const requestedDepartureTime = new Date().toISOString();
