@@ -39,46 +39,89 @@ test('public photo and venue handlers enable the shared rate limiter', async () 
     readApi('_place-photo-handler.js'),
     readApi('panda-ai.js'),
   ]);
-  assert.match(venueLive, /maxPerWindow\s*=\s*INTERACTIVE_MAX_PER_MINUTE/);
+  assert.match(venueLive, /applyVenueGuard\(req,\s*res,\s*\{\s*limit\s*=\s*true\s*\}/);
+  assert.match(venueLive, /rateLimitBucket:\s*'partner-venue-live',\s*maxPerWindow:\s*150/);
   assert.match(venuePhotos, /methods:\s*\['GET',\s*'OPTIONS'\],\s*limit:\s*true/);
-  assert.match(venuePhotos, /maxPerWindow:\s*PHOTO_MAX_PER_MINUTE/);
   assert.match(placePhoto, /createPlacePhotoHandler/);
   assert.match(photoHandler, /methods:\s*\['GET',\s*'OPTIONS'\],\s*limit:\s*true/);
-  assert.match(pandaAi, /maxPerWindow:INTERACTIVE_MAX_PER_MINUTE/);
-  assert.match(pandaAi, /rateLimitBucket:'panda-ai'/);
+  assert.match(pandaAi, /rateLimitBucket:\s*'panda-ai',\s*maxPerWindow:\s*150/);
 });
 
-test('interactive Places calls rely on Google quotas; Routes retain their shared budget', async () => {
-  const [venueLive, pandaAi] = await Promise.all([
+test('interactive Places calls bypass Firestore daily budgets while Routes keeps its own ceiling', async () => {
+  const [venueLive, pandaAi, discovery] = await Promise.all([
     readApi('_venue-live.js'),
     readApi('panda-ai.js'),
+    readApi('_discovery-lite.js'),
   ]);
-  assert.equal((venueLive.match(/^\s*'places',\s*$/gm) || []).length, 4);
-  assert.equal((venueLive.match(/^\s*'routes',\s*$/gm) || []).length, 3);
-  assert.match(venueLive, /if \(budgetKind === 'routes'\)/);
   assert.doesNotMatch(venueLive, /PANDA_DAILY_PLACES_LIMIT/);
-  assert.doesNotMatch(pandaAi, /consumeDailyBudget\(db\(\),\s*['"]places['"]/);
-  assert.doesNotMatch(pandaAi, /PANDA_DAILY_PLACES_LIMIT/);
+  assert.match(venueLive, /if \(budgetKind === 'routes'\)/);
+  assert.match(venueLive, /consumeDailyBudget\(budgetStore \|\| db\(\), budgetKind, limit\)/);
   assert.match(venueLive, /process\.env\.PANDA_DAILY_ROUTES_LIMIT/);
+  assert.doesNotMatch(pandaAi, /PANDA_DAILY_PLACES_LIMIT/);
+  assert.doesNotMatch(discovery, /discoveryDailyLimit|consumeBudget\(store,\s*'places'/);
+});
+
+test('live Google-backed responses are private and never browser or CDN cached', async () => {
+  const [pandaAi, nearestTransit, weather, walking, transit, profile] = await Promise.all([
+    readApi('panda-ai.js'),
+    readApi('partner/transit/nearest.js'),
+    readApi('partner/venues/[placeId]/weather.js'),
+    readApi('partner/venues/[placeId]/walking.js'),
+    readApi('partner/venues/[placeId]/transit.js'),
+    readApi('partner/venues/[placeId]/profile.js'),
+  ]);
+  for (const source of [pandaAi, nearestTransit, weather, walking, transit, profile]) {
+    assert.match(source, /Cache-Control.{0,32}private, no-store/);
+  }
+  for (const source of [nearestTransit, weather, walking, transit]) {
+    assert.doesNotMatch(source, /Cache-Control.{0,80}(?:max-age|s-maxage)/);
+  }
 });
 
 test('photo metadata is fetched on demand and photo media is never cached', async () => {
-  const [venuePhotos, placePhoto] = await Promise.all([
+  const [venuePhotos, placePhoto, placePhotoHandler, venuePhotoList] = await Promise.all([
     readApi('_venue-photos.js'),
     readApi('place-photo.js'),
+    readApi('_place-photo-handler.js'),
+    readApi('partner/venues/[placeId]/photos.js'),
   ]);
   assert.doesNotMatch(venuePhotos, /venue_photo_cache_v1|photoCache|inFlightPhotos/);
-  assert.doesNotMatch(venuePhotos, /consumeDailyBudget|PANDA_DAILY_PLACES_LIMIT|FIREBASE_SERVICE_ACCOUNT/);
   assert.match(venuePhotos, /let photos = await getVenuePhotos\(placeId\)/);
-  assert.doesNotMatch(venuePhotos, /PANDA_DAILY_PHOTO_LIMIT|fetchBudgetedPhoto/);
-  assert.match(venuePhotos, /async function fetchPhotoMedia\(url\)/);
+  assert.doesNotMatch(venuePhotos, /PANDA_DAILY_(?:PLACES|PHOTO)_LIMIT|consumeDailyBudget/);
   assert.match(venuePhotos, /retries:\s*0/);
-  assert.match(venuePhotos, /maxPerWindow:\s*PHOTO_MAX_PER_MINUTE/);
-  assert.doesNotMatch(venuePhotos.slice(venuePhotos.indexOf('async function fetchPhotoMedia'), venuePhotos.indexOf('async function getVenuePhotoImage')), /consumeBudget/);
-  const placePhotoHandler = await readApi('_place-photo-handler.js');
-  assert.match(placePhotoHandler, /maxPerWindow:\s*PHOTO_MAX_PER_MINUTE/);
+  assert.match(venuePhotos, /maxPerWindow:\s*150/);
+  assert.match(placePhoto, /createPlacePhotoHandler/);
+  assert.match(placePhotoHandler, /maxPerWindow:\s*150/);
   assert.match(placePhotoHandler, /Cache-Control', 'private, no-store'/);
-  assert.doesNotMatch(placePhotoHandler, /consumeBudget|getStore|PANDA_DAILY_PHOTO_LIMIT/);
+  assert.match(placePhotoHandler, /retries:\s*0/);
+  assert.doesNotMatch(placePhotoHandler, /consumeBudget|daily_budget|PANDA_DAILY_PHOTO_LIMIT/);
+  assert.match(venuePhotoList, /allPhotos\.slice\(0, limit\)/);
+  assert.match(venuePhotoList, /Cache-Control', 'private, no-store'/);
+});
+
+test('partner venue imports cannot break the whole function on an absent budget export', async () => {
+  const [venuesRoute, venueHandler, planner, banging] = await Promise.all([
+    readApi('partner/venues.js'),
+    readApi('_partner-venues-handler.js'),
+    readApi('_planner-directory.js'),
+    readApi('_banging-directory.js'),
+  ]);
+  assert.match(venuesRoute, /import \{ getPlannerPool \} from '\.\.\/_planner-directory\.js'/);
+  assert.match(venuesRoute, /createPartnerVenuesHandler/);
+  assert.match(venueHandler, /applyVenueGuard\(req,\s*res,\s*\{\s*limit:\s*true\s*\}\)/);
+  assert.match(planner, /await import\('\.\/_banging-directory\.js'\)/);
+  assert.match(planner, /await import\('\.\/_venue-live\.js'\)/);
+  assert.match(banging, /failures\.set\(key,\s*\{\s*until:\s*Date\.now\(\)\s*\+\s*3_000/);
+  assert.doesNotMatch(planner, /\bwithBudget\b/);
+  assert.match(banging, /export async function refresh\b/);
+  assert.match(planner, /venueWithoutPhotoReferences/);
+  assert.doesNotMatch(planner, /venue\.photoNames\?\.length/);
+});
+
+test('Banging photo-bearing responses are not cached and failures retry quickly', async () => {
+  const venueHandler = await readApi('_partner-venues-handler.js');
+  assert.match(venueHandler, /Cache-Control', 'private, no-store'/);
+  assert.match(venueHandler, /Retry-After', '3'/);
 });
 
 test('Banging paid Places and route calls require configured shared budgets', async () => {

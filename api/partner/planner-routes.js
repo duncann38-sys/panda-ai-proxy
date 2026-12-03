@@ -7,6 +7,19 @@ import {
 } from '../_venue-live.js';
 import { PLANNER_ROUTE_DESTINATION_LIMIT } from '../_planner-route-matrix.js';
 
+function logPlannerRouteFailure(mode, error) {
+  const errorName = typeof error?.name === 'string'
+    && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(error.name)
+    ? error.name
+    : 'Error';
+  console.error(JSON.stringify({
+    event: 'planner_route_failure',
+    mode,
+    errorName,
+    ...(Number.isInteger(error?.status) ? { errorStatus: error.status } : {}),
+  }));
+}
+
 export default async function handler(req, res) {
   if (applyVenueGuard(req, res, { limit: true })) return;
 
@@ -50,6 +63,7 @@ export default async function handler(req, res) {
       source: 'google_routes',
     });
   } catch (error) {
+    logPlannerRouteFailure(mode, error);
     sendVenueError(res, error, 'Planner route verification is unavailable right now.');
   }
 }

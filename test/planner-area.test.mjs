@@ -45,6 +45,8 @@ test('known London areas are geocoded with a London qualifier', () => {
   assert.equal(plannerAreaGeocodeQuery('Chelsea'), 'Chelsea, London, UK');
   assert.equal(plannerAreaGeocodeQuery('Soho'), 'Soho, London, UK');
   assert.equal(plannerAreaGeocodeQuery('Sutton in Ashfield'), 'Sutton in Ashfield');
+  assert.equal(plannerAreaGeocodeQuery('Battersea Park'), 'Battersea Park');
+  assert.equal(plannerAreaGeocodeQuery('Battersea Power Station'), 'Battersea Power Station');
   assert.match(apiSource, /geocodeArea\(plannerAreaGeocodeQuery\(plannerArea\)\)/);
 });
 
