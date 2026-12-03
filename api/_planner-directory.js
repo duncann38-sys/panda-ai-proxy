@@ -1,5 +1,14 @@
-import { searchVenueListings } from './_venue-live.js';
-import { refresh } from './_banging-directory.js';
+import { plannerAreaGeocodeQuery } from './_planner-area.js';
+
+async function defaultSearchListings(...args) {
+  const { searchVenueListings } = await import('./_venue-live.js');
+  return searchVenueListings(...args);
+}
+
+async function defaultRefreshPool(...args) {
+  const { refresh } = await import('./_banging-directory.js');
+  return refresh(...args);
+}
 
 const TTL = 3 * 60 * 60 * 1000;
 const roles = {
@@ -75,25 +84,38 @@ export function plannerSearchTerms(mode, morningOption, wide = false) {
   return [...roles[mode], ...(wide ? wideRoles[mode] : [])];
 }
 
-export async function getPlannerPool({ origin, area, mode, morningOption, wide }) {
+export async function getPlannerPool({
+  origin,
+  area,
+  mode,
+  morningOption,
+  wide,
+  searchListings = defaultSearchListings,
+  refreshPool = defaultRefreshPool,
+}) {
   const centre = origin ? {
     latitude: Math.round(origin.latitude * 100) / 100,
     longitude: Math.round(origin.longitude * 100) / 100,
   } : null;
+  const requestedArea = typeof area === 'string' ? area.trim() : '';
+  const searchArea = requestedArea ? plannerAreaGeocodeQuery(requestedArea) : '';
   const option = mode === 'morning' && morningOption === 'proper-brekkie' ? 'proper-brekkie' : 'on-the-go';
   const baseTerms = plannerSearchTerms(mode, option, false);
   const extraTerms = wide ? plannerSearchTerms(mode, option, true).slice(baseTerms.length) : [];
   const terms = [...baseTerms, ...extraTerms];
-  const key = `planner-pool-v5:${mode}:${option}:${area.toLowerCase()}:${centre?.latitude}:${centre?.longitude}:${wide ? 'wide' : 'near'}`;
-  const stored = await refresh(key, async () => {
+  const key = `planner-pool-v6:${mode}:${option}:${searchArea.toLowerCase()}:${centre?.latitude}:${centre?.longitude}:${wide ? 'wide' : 'near'}`;
+  const stored = await refreshPool(key, async () => {
     const found = new Map();
-    const collect = async ({ term, role }, bias, namedArea = area) => {
+    let successfulSearches = 0;
+    let failedSearches = 0;
+    const collect = async ({ term, role }, bias, namedArea = searchArea) => {
       const query = namedArea ? `${term} in ${namedArea}` : term;
-      const results = await searchVenueListings(query, bias, {
+      const results = await searchListings(query, bias, {
         ttlMs: TTL,
         rankByDistance: Boolean(bias),
         includePhotos: false,
       });
+      successfulSearches += 1;
       for (const result of results) {
         const previous = found.get(result.id);
         found.set(result.id, {
@@ -103,9 +125,10 @@ export async function getPlannerPool({ origin, area, mode, morningOption, wide }
         });
       }
     };
-    await Promise.all(terms.map(item => collect(item, centre)));
+    const initialSearches = await Promise.allSettled(terms.map(item => collect(item, centre)));
+    failedSearches += initialSearches.filter((result) => result.status === 'rejected').length;
     if (wide) {
-      if (!area && centre) {
+      if (!searchArea && centre) {
         // Widen current-location searches only after the nearby pool is exhausted.
         const deltaLatitude = 0.16;
         const deltaLongitude = 0.16 / Math.max(0.25, Math.cos(centre.latitude * Math.PI / 180));
@@ -114,23 +137,37 @@ export async function getPlannerPool({ origin, area, mode, morningOption, wide }
             latitude: centre.latitude + north * deltaLatitude,
             longitude: centre.longitude + east * deltaLongitude,
           };
-          await Promise.all(terms.slice(mode === 'night' ? 4 : 3).map(item => collect(item, bias, '')));
+          const widenedSearches = await Promise.allSettled(
+            terms.slice(mode === 'night' ? 4 : 3).map(item => collect(item, bias, '')),
+          );
+          failedSearches += widenedSearches.filter((result) => result.status === 'rejected').length;
         }
       }
     }
-    return [...found.values()].filter(venue => (venue.rating == null || Number(venue.rating) >= 4) &&
-      Number.isFinite(venue.latitude) && Number.isFinite(venue.longitude))
-      .map(venue => {
-        const {
-          photoName,
-          photoNames,
-          photoCount,
-          photoAttributions,
-          primaryPhotoPath,
-          ...venueWithoutPhotoReferences
-        } = venue;
-        return venueWithoutPhotoReferences;
-      });
+    if (!successfulSearches && failedSearches) {
+      const firstFailure = [...initialSearches].find((result) => result.status === 'rejected');
+      throw firstFailure?.reason || new Error('Every Planner place search failed.');
+    }
+    return {
+      results: [...found.values()].filter(venue => (venue.rating == null || Number(venue.rating) >= 4) &&
+        Number.isFinite(venue.latitude) && Number.isFinite(venue.longitude))
+        .map(venue => {
+          const {
+            photoName,
+            photoNames,
+            photoCount,
+            photoAttributions,
+            primaryPhotoPath,
+            ...venueWithoutPhotoReferences
+          } = venue;
+          return venueWithoutPhotoReferences;
+        }),
+      partialResults: failedSearches > 0,
+    };
   });
-  return { results: stored.value, expiresAt: stored.ts + TTL, stage: wide ? 'wide' : 'near' };
+  return {
+    ...stored.value,
+    expiresAt: stored.ts + TTL,
+    stage: wide ? 'wide' : 'near',
+  };
 }

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   createPlannerLocationHandler,
   normalizePlannerLocationDetails,
+  normalizePlannerGeocodedLocation,
   normalizePlannerLocationSuggestions,
 } from '../api/_planner-location.js';
 
@@ -32,6 +33,24 @@ test('location autocomplete keeps Google place predictions and text labels', () 
   }]);
 });
 
+test('Google geocoding resolves typed areas to a place id and exact coordinates', () => {
+  assert.deepEqual(normalizePlannerGeocodedLocation({
+    status: 'OK',
+    results: [{
+      place_id: 'ChIJmayfairplace',
+      formatted_address: 'Mayfair, London, UK',
+      geometry: { location: { lat: 51.5102, lng: -0.1477 } },
+    }],
+  }, 'Mayfair'), {
+    placeId: 'ChIJmayfairplace',
+    name: 'Mayfair',
+    address: 'Mayfair, London, UK',
+    latitude: 51.5102,
+    longitude: -0.1477,
+  });
+  assert.equal(normalizePlannerGeocodedLocation({ results: [] }, 'Soho'), null);
+});
+
 test('place details require a valid id, address and exact coordinates', () => {
   assert.deepEqual(normalizePlannerLocationDetails({
     id: 'ChIJpowerstation',
@@ -48,7 +67,7 @@ test('place details require a valid id, address and exact coordinates', () => {
   assert.equal(normalizePlannerLocationDetails({ id: 'ChIJbad', location: { latitude: 91, longitude: 0 } }), null);
 });
 
-test('autocomplete forwards the location bias and Google session token', async () => {
+test('autocomplete adds a GB restriction, London bias, and Google session token', async () => {
   let request;
   const handler = createPlannerLocationHandler({
     applyGuard: () => false,
@@ -62,16 +81,50 @@ test('autocomplete forwards the location bias and Google session token', async (
     },
   });
   const res = responseRecorder();
-  await handler({ query: { input: 'Battersea Power', latitude: '51.48', longitude: '-0.14', sessionToken: 'planner-session-123' } }, res);
+  await handler({ query: { input: 'Mayfair', latitude: '51.48', longitude: '-0.14', sessionToken: 'planner-session-123' } }, res);
   const body = JSON.parse(request.options.body);
   assert.equal(request.url, 'https://places.googleapis.com/v1/places:autocomplete');
-  assert.equal(body.input, 'Battersea Power');
-  assert.equal(body.includedRegionCodes[0], 'gb');
+  assert.equal(body.input, 'Mayfair, London, UK');
+  assert.equal(body.includedRegionCodes[0], 'GB');
+  assert.equal(body.regionCode, 'GB');
   assert.equal(body.sessionToken, 'planner-session-123');
-  assert.deepEqual(body.locationBias.circle.center, { latitude: 51.48, longitude: -0.14 });
+  assert.deepEqual(body.locationBias.circle.center, { latitude: 51.5074, longitude: -0.1278 });
+  assert.equal(body.locationBias.circle.radius, 50_000);
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers['Cache-Control'], 'private, no-store');
   assert.equal(res.body.suggestions[0].placeId, 'ChIJpowerstation');
+});
+
+test('typed Planner area geocoding uses London-qualified GB search and returns coordinates', async () => {
+  let requestedUrl;
+  const handler = createPlannerLocationHandler({
+    applyGuard: () => false,
+    apiKey: () => 'test-api-key',
+    fetchImpl: async (url) => {
+      requestedUrl = new URL(String(url));
+      return {
+        ok: true,
+        json: async () => ({
+          status: 'OK',
+          results: [{
+            place_id: 'ChIJmayfairplace',
+            formatted_address: 'Mayfair, London, UK',
+            geometry: { location: { lat: 51.5102, lng: -0.1477 } },
+          }],
+        }),
+      };
+    },
+  });
+  const res = responseRecorder();
+  await handler({ query: { input: 'Mayfair', geocode: '1' } }, res);
+  assert.equal(requestedUrl.origin + requestedUrl.pathname, 'https://maps.googleapis.com/maps/api/geocode/json');
+  assert.equal(requestedUrl.searchParams.get('address'), 'Mayfair, London, UK');
+  assert.equal(requestedUrl.searchParams.get('region'), 'gb');
+  assert.equal(requestedUrl.searchParams.get('components'), 'country:GB');
+  assert.equal(requestedUrl.searchParams.get('key'), 'test-api-key');
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.location.latitude, 51.5102);
+  assert.equal(res.body.location.longitude, -0.1477);
 });
 
 test('place details return a selected result with coordinates', async () => {

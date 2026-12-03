@@ -121,3 +121,20 @@ test('Planner pool accepts every price tier and forwards mode, area, and widenin
   });
   assert.deepEqual(res.body.results, [{ id: 'ChIplanner' }]);
 });
+
+test('Planner search errors are logged without exposing the typed area', async () => {
+  const { handler, logged } = makeHandler({
+    getPlannerPool: async () => { throw Object.assign(new Error('Google request failed'), { status: 503 }); },
+  });
+  const res = makeResponse();
+
+  await handler({
+    query: { planner_pool: '1', mode: 'night', stage: 'near', area: 'Soho' },
+  }, res);
+
+  assert.equal(res.statusCode, 503);
+  assert.equal(logged[0].stage, 'planner_directory');
+  assert.equal(logged[0].errorName, 'Error');
+  assert.equal(logged[0].errorStatus, 503);
+  assert.equal(JSON.stringify(logged).includes('Soho'), false);
+});

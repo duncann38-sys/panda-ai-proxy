@@ -1,15 +1,12 @@
+import { plannerAreaGeocodeQuery } from './_planner-area.js';
+
 const PLACE_ID_PATTERN = /^[A-Za-z0-9_-]{8,256}$/;
 const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 const AUTOCOMPLETE_URL = 'https://places.googleapis.com/v1/places:autocomplete';
 const PLACE_DETAILS_URL = 'https://places.googleapis.com/v1/places';
-
-function validCoordinates(query) {
-  const latitude = Number(query.latitude);
-  const longitude = Number(query.longitude);
-  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90
-    || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) return null;
-  return { latitude, longitude };
-}
+const GEOCODING_URL = 'https://maps.googleapis.com/maps/api/geocode/json';
+const LONDON_LOCATION_BIAS = { latitude: 51.5074, longitude: -0.1278 };
+const LONDON_BIAS_RADIUS_METERS = 50_000;
 
 function validSessionToken(value) {
   return typeof value === 'string' && SESSION_TOKEN_PATTERN.test(value) ? value : '';
@@ -49,6 +46,26 @@ export function normalizePlannerLocationDetails(payload) {
     address: address.trim(),
     latitude,
     longitude,
+  };
+}
+
+export function normalizePlannerGeocodedLocation(payload, input) {
+  const results = Array.isArray(payload?.results) ? payload.results : [];
+  const result = results.find((item) => {
+    const latitude = Number(item?.geometry?.location?.lat);
+    const longitude = Number(item?.geometry?.location?.lng);
+    return typeof item?.place_id === 'string' && PLACE_ID_PATTERN.test(item.place_id)
+      && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
+      && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180
+      && typeof item?.formatted_address === 'string' && item.formatted_address.trim();
+  });
+  if (!result) return null;
+  return {
+    placeId: result.place_id,
+    name: String(input || '').trim(),
+    address: result.formatted_address.trim(),
+    latitude: Number(result.geometry.location.lat),
+    longitude: Number(result.geometry.location.lng),
   };
 }
 
@@ -108,21 +125,49 @@ export function createPlannerLocationHandler({
       sendError(res, 400, 'Enter a location between 3 and 100 characters.');
       return;
     }
+    if (query.geocode === '1') {
+      const geocodeUrl = new URL(GEOCODING_URL);
+      geocodeUrl.searchParams.set('address', plannerAreaGeocodeQuery(input));
+      geocodeUrl.searchParams.set('region', 'gb');
+      geocodeUrl.searchParams.set('components', 'country:GB');
+      geocodeUrl.searchParams.set('key', key);
+      try {
+        const response = await fetchImpl(geocodeUrl, {
+          signal: AbortSignal.timeout(8_000),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || payload?.status === 'REQUEST_DENIED' || payload?.status === 'OVER_QUERY_LIMIT') {
+          sendError(res, payload?.status === 'OVER_QUERY_LIMIT' || response.status === 429 ? 429 : 502,
+            'Google could not resolve that Planner area.');
+          return;
+        }
+        const location = normalizePlannerGeocodedLocation(payload, input);
+        if (!location) {
+          sendError(res, payload?.status === 'ZERO_RESULTS' ? 404 : 502,
+            'Google did not return coordinates for that Planner area.');
+          return;
+        }
+        res.status(200).json({ location });
+      } catch (error) {
+        sendError(res, error?.name === 'TimeoutError' ? 504 : 502,
+          'Google could not resolve that Planner area.');
+      }
+      return;
+    }
+
     const body = {
-      input,
-      includedRegionCodes: ['gb'],
+      input: plannerAreaGeocodeQuery(input),
+      includedRegionCodes: ['GB'],
+      regionCode: 'GB',
       languageCode: 'en-GB',
       ...(token ? { sessionToken: token } : {}),
     };
-    const bias = validCoordinates(query);
-    if (bias) {
-      body.locationBias = {
-        circle: {
-          center: bias,
-          radius: 30_000,
-        },
-      };
-    }
+    body.locationBias = {
+      circle: {
+        center: LONDON_LOCATION_BIAS,
+        radius: LONDON_BIAS_RADIUS_METERS,
+      },
+    };
     try {
       const response = await fetchImpl(AUTOCOMPLETE_URL, {
         method: 'POST',

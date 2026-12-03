@@ -52,6 +52,7 @@ export function createPartnerVenuesHandler({
           res.setHeader('Cache-Control', 'private, max-age=60');
           res.status(200).json(body);
         } catch (error) {
+          recordFailure(logFailure, stage, error);
           res.setHeader('Retry-After', '60');
           sendVenueError(res, error, 'The nearby planner selection is refreshing. Please try again shortly.');
         }

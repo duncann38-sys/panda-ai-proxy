@@ -34,9 +34,12 @@ export function strictRequestedArea(value) {
 /** Disambiguate known London neighbourhoods before Planner geocoding. */
 export function plannerAreaGeocodeQuery(value) {
   const original = String(value || '').trim();
+  const normalized = normalizeAreaText(original);
   const target = strictRequestedArea(original);
   const londonName = target ? LONDON_PLANNER_AREA_NAMES[target] : null;
-  return londonName ? `${londonName}, London, UK` : original;
+  const isAreaOnly = target && [target, `${target} london`, `${target} london uk`, `${target} uk`]
+    .includes(normalized);
+  return londonName && isAreaOnly ? `${londonName}, London, UK` : original;
 }
 
 export function venueMatchesStrictArea(venue, target) {
