@@ -90,3 +90,34 @@ test('failed live Banging feed responses are not cached and can retry quickly', 
   assert.equal(logged[0].stage, 'banging_directory');
   assert.equal(JSON.stringify(logged).includes('upstream detail'), false);
 });
+
+test('Planner pool accepts every price tier and forwards mode, area, and widening stage', async () => {
+  let received;
+  const { handler } = makeHandler({
+    getPlannerPool: async (options) => {
+      received = options;
+      return { results: [{ id: 'ChIplanner' }] };
+    },
+  });
+  const res = makeResponse();
+
+  await handler({
+    query: {
+      planner_pool: '1',
+      mode: 'morning',
+      morningOption: 'proper-brekkie',
+      stage: 'wide',
+      area: 'Battersea',
+    },
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(received, {
+    origin: null,
+    area: 'Battersea',
+    mode: 'morning',
+    morningOption: 'proper-brekkie',
+    wide: true,
+  });
+  assert.deepEqual(res.body.results, [{ id: 'ChIplanner' }]);
+});

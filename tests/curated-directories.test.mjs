@@ -47,7 +47,8 @@ test('shared luxury pool, two-hour proofs, Premium separation and planner reuse'
     searchVenueListings: async (query, _location, options) => {
       counters.searches++;
       searchOptions.push(options);
-      return Array.from({ length: 20 }, (_, index) => fixture(`${query}:${index}`));
+      return Array.from({ length: 20 }, (_, index) => fixture(`${query}:${index}`,
+        query.includes('restaurants serving lunch') && index === 0 ? { price: null } : {}));
     },
     getVenueProfile: async id => fixture(id),
     getBangingTransitDurations: async (_origin, destinations, options) => {
@@ -124,13 +125,18 @@ test('shared luxury pool, two-hour proofs, Premium separation and planner reuse'
   assert.equal(directory.withinTransitLimit(116, 5), false);
   assert.equal(directory.withinTransitLimit(null, 0), false);
   const planner = (await load('../api/_planner-directory.js')).namespace;
-  const pool = await planner.getPlannerPool({ origin, area: '', mode: 'lunch', budget: 4, wide: false });
+  const pool = await planner.getPlannerPool({ origin, area: '', mode: 'lunch', budget: 1, wide: false });
   assert(pool.results.length > 3);
+  assert(pool.results.some(venue => venue.price === null), 'unpriced venues must stay in the Planner pool');
+  assert(pool.results.some(venue => venue.plannerRoles.includes('lunch')));
+  assert(pool.results.some(venue => venue.plannerRoles.includes('drinks')));
   const count = counters.searches;
   await planner.getPlannerPool({ origin, area: '', mode: 'lunch', budget: 4, wide: false });
   assert.equal(counters.searches, count);
   const wider = await planner.getPlannerPool({ origin, area: '', mode: 'lunch', budget: 4, wide: true });
   assert(wider.results.length >= pool.results.length);
+  const night = await planner.getPlannerPool({ origin, area: '', mode: 'night', wide: false });
+  assert(night.results.some(venue => venue.plannerRoles.includes('nightlife')));
   const curation = (await load('../api/_banging-curation.js')).namespace;
   assert(curation.luxuryEvidence(fixture('fine')));
   assert.equal(curation.qualifiesLuxuryResult(fixture('fine', { photoNames: [] })), true);
