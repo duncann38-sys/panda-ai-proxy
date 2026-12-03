@@ -26,7 +26,7 @@ import { googleCategoryTags } from './_google-category-tags.js';
 import { classifyIndexedFeedCategory } from './_venue-taxonomy.js';
 import { conciergeTurn, conciergeInstruction, conciergeArea, conciergeTimeWindow, conciergeVenuePage, CONCIERGE_RESULT_LIMIT } from './_panda-concierge-turn.js';
 import { venueOpenAtRequestedTime } from './_panda-dining-hours.js';
-import { filterPlannerAreaVenues, strictRequestedArea, venueMatchesStrictArea } from './_planner-area.js';
+import { filterPlannerAreaVenues, plannerAreaGeocodeQuery, strictRequestedArea, venueMatchesStrictArea } from './_planner-area.js';
 import { createNewOpeningsFeed, buildNewOpeningSearchPrompt } from './_panda-new-openings.js';
 import {
   boundedInteger,
@@ -925,7 +925,7 @@ export default async function handler(req,res){
         return;
       }
       const plannerArea=body.plannerSearch===true&&typeof body.area==='string'?body.area.trim().slice(0,80):'';
-      const plannerGeometry=plannerArea?await geocodeArea(plannerArea):null;
+      const plannerGeometry=plannerArea?await geocodeArea(plannerAreaGeocodeQuery(plannerArea)):null;
       if(plannerArea&&!plannerGeometry){
         res.status(200).json({venues:[],nextPageToken:null,areaUnavailable:true});
         return;
