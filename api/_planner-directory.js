@@ -8,11 +8,18 @@ const roles = {
       { term: 'coffee shops and cafes', role: 'coffee' },
       { term: 'bakeries and grab-and-go breakfast', role: 'coffee' },
       { term: 'Starbucks Pret and Black Sheep Coffee', role: 'coffee' },
+      { term: 'specialty espresso bars and coffee kiosks', role: 'coffee' },
+      { term: 'bagel croissant and breakfast sandwich counters', role: 'coffee' },
+      { term: 'juice smoothie acai and porridge bars', role: 'coffee' },
     ],
     'proper-brekkie': [
       { term: 'sit-down breakfast restaurants', role: 'breakfast' },
       { term: 'brunch restaurants and breakfast cafes', role: 'breakfast' },
       { term: 'hotel breakfast and brunch', role: 'breakfast' },
+      { term: 'bottomless brunch and weekend brunch venues', role: 'breakfast' },
+      { term: 'all-day breakfast cafes and diners', role: 'breakfast' },
+      { term: 'pancake waffle and egg breakfast restaurants', role: 'breakfast' },
+      { term: 'healthy avocado brunch cafes', role: 'breakfast' },
     ],
   },
   lunch: [
@@ -23,8 +30,8 @@ const roles = {
   night: [
     { term: 'dinner restaurants', role: 'dinner' },
     { term: 'cocktail bars wine bars and hotel bars', role: 'drinks' },
-    { term: 'nightclubs and dance clubs', role: 'nightlife' },
-    { term: 'late bars exclusive bars and members clubs', role: 'nightlife' },
+    { term: 'nightclubs and dance clubs open late', role: 'nightlife' },
+    { term: 'late bars open after midnight and nightclubs open until 3am', role: 'nightlife' },
   ],
 };
 
@@ -34,11 +41,17 @@ const wideRoles = {
       { term: 'independent coffee shops and cafes', role: 'coffee' },
       { term: 'bakery cafes and breakfast sandwiches', role: 'coffee' },
       { term: 'hotel coffee lounges and patisseries', role: 'coffee' },
+      { term: 'independent espresso bars and coffee kiosks', role: 'coffee' },
+      { term: 'bagel shops croissant counters and breakfast sandwiches', role: 'coffee' },
+      { term: 'juice bars smoothies acai and porridge to go', role: 'coffee' },
     ],
     'proper-brekkie': [
       { term: 'independent sit-down breakfast cafes', role: 'breakfast' },
       { term: 'all-day breakfast and brunch restaurants', role: 'breakfast' },
       { term: 'hotel restaurants serving breakfast', role: 'breakfast' },
+      { term: 'British pub breakfasts and full English breakfast', role: 'breakfast' },
+      { term: 'pancake houses waffle shops and egg cafes', role: 'breakfast' },
+      { term: 'healthy brunch cafes with avocado and porridge', role: 'breakfast' },
     ],
   },
   lunch: [
@@ -49,12 +62,12 @@ const wideRoles = {
   night: [
     { term: 'restaurants open for dinner', role: 'dinner' },
     { term: 'swanky cocktail bars and exclusive hotel bars', role: 'drinks' },
-    { term: 'nightclubs late bars and members clubs', role: 'nightlife' },
-    { term: 'dance clubs discos and late-night bars', role: 'nightlife' },
+    { term: 'nightclubs late bars and members clubs open late', role: 'nightlife' },
+    { term: 'dance clubs discos and late-night bars open after midnight', role: 'nightlife' },
   ],
 };
 
-function roleTerms(mode, morningOption, wide) {
+export function plannerSearchTerms(mode, morningOption, wide = false) {
   if (mode === 'morning') {
     const option = morningOption === 'proper-brekkie' ? 'proper-brekkie' : 'on-the-go';
     return [...roles.morning[option], ...(wide ? wideRoles.morning[option] : [])];
@@ -68,10 +81,10 @@ export async function getPlannerPool({ origin, area, mode, morningOption, wide }
     longitude: Math.round(origin.longitude * 100) / 100,
   } : null;
   const option = mode === 'morning' && morningOption === 'proper-brekkie' ? 'proper-brekkie' : 'on-the-go';
-  const baseTerms = roleTerms(mode, option, false);
-  const extraTerms = wide ? roleTerms(mode, option, true).slice(baseTerms.length) : [];
+  const baseTerms = plannerSearchTerms(mode, option, false);
+  const extraTerms = wide ? plannerSearchTerms(mode, option, true).slice(baseTerms.length) : [];
   const terms = [...baseTerms, ...extraTerms];
-  const key = `planner-pool-v4:${mode}:${option}:${area.toLowerCase()}:${centre?.latitude}:${centre?.longitude}:${wide ? 'wide' : 'near'}`;
+  const key = `planner-pool-v5:${mode}:${option}:${area.toLowerCase()}:${centre?.latitude}:${centre?.longitude}:${wide ? 'wide' : 'near'}`;
   const stored = await refresh(key, async () => {
     const found = new Map();
     const collect = async ({ term, role }, bias, namedArea = area) => {
