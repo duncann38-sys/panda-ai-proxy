@@ -9,6 +9,17 @@ export const STRICT_LOCATION_RULES = {
   brixton: ['brixton', 'sw2', 'sw9'],
 };
 
+const LONDON_PLANNER_AREA_NAMES = {
+  chelsea: 'Chelsea',
+  battersea: 'Battersea',
+  mayfair: 'Mayfair',
+  soho: 'Soho',
+  shoreditch: 'Shoreditch',
+  kensington: 'Kensington',
+  camden: 'Camden',
+  brixton: 'Brixton',
+};
+
 const normalizeAreaText = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const matchesTerm = (text, term) => {
   const escaped = String(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -18,6 +29,14 @@ const matchesTerm = (text, term) => {
 export function strictRequestedArea(value) {
   const normalized = normalizeAreaText(value);
   return Object.keys(STRICT_LOCATION_RULES).find(area => matchesTerm(normalized, area)) || '';
+}
+
+/** Disambiguate known London neighbourhoods before Planner geocoding. */
+export function plannerAreaGeocodeQuery(value) {
+  const original = String(value || '').trim();
+  const target = strictRequestedArea(original);
+  const londonName = target ? LONDON_PLANNER_AREA_NAMES[target] : null;
+  return londonName ? `${londonName}, London, UK` : original;
 }
 
 export function venueMatchesStrictArea(venue, target) {
