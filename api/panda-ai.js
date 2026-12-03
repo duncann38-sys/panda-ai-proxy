@@ -26,7 +26,7 @@ import { googleCategoryTags } from './_google-category-tags.js';
 import { classifyIndexedFeedCategory } from './_venue-taxonomy.js';
 import { conciergeTurn, conciergeInstruction, conciergeArea, conciergeTimeWindow, conciergeVenuePage, CONCIERGE_RESULT_LIMIT } from './_panda-concierge-turn.js';
 import { venueOpenAtRequestedTime } from './_panda-dining-hours.js';
-import { filterPlannerAreaVenues, strictRequestedArea, venueMatchesStrictArea } from './_planner-area.js';
+import { filterPlannerAreaVenues, plannerAreaGeocodeQuery, strictRequestedArea, venueMatchesStrictArea } from './_planner-area.js';
 import { createNewOpeningsFeed, buildNewOpeningSearchPrompt } from './_panda-new-openings.js';
 import {
   boundedInteger,
@@ -213,7 +213,7 @@ async function googleSearch(query,lat,lng,pageToken,openNow){
     const r=await fetch('https://places.googleapis.com/v1/places:searchText',{
       method:'POST',
       headers:{'Content-Type':'application/json','X-Goog-Api-Key':MAPS_KEY,
-        'X-Goog-FieldMask':['places.id','places.displayName','places.formattedAddress','places.shortFormattedAddress','places.location','places.rating','places.userRatingCount','places.priceLevel','places.priceRange','places.primaryType','places.primaryTypeDisplayName','places.types','places.googleMapsUri','places.websiteUri','places.nationalPhoneNumber','places.currentOpeningHours.openNow','places.currentOpeningHours.weekdayDescriptions','places.currentOpeningHours.periods','places.regularOpeningHours.weekdayDescriptions','places.regularOpeningHours.periods','places.businessStatus','places.photos','nextPageToken'].join(',')},
+        'X-Goog-FieldMask':['places.id','places.displayName','places.formattedAddress','places.shortFormattedAddress','places.location','places.rating','places.userRatingCount','places.priceLevel','places.priceRange','places.primaryType','places.primaryTypeDisplayName','places.types','places.googleMapsUri','places.websiteUri','places.nationalPhoneNumber','places.currentOpeningHours.openNow','places.currentOpeningHours.weekdayDescriptions','places.currentOpeningHours.periods','places.regularOpeningHours.weekdayDescriptions','places.regularOpeningHours.periods','places.utcOffsetMinutes','places.servesBreakfast','places.servesBrunch','places.servesLunch','places.servesDinner','places.servesCocktails','places.businessStatus','places.photos','nextPageToken'].join(',')},
       body:JSON.stringify(reqBody)
     });
     if(!r.ok){
@@ -237,6 +237,14 @@ async function googleSearch(query,lat,lng,pageToken,openNow){
         openNow:(p.currentOpeningHours&&typeof p.currentOpeningHours.openNow==='boolean')?p.currentOpeningHours.openNow:null,
         openingHours:p.regularOpeningHours?.weekdayDescriptions||p.currentOpeningHours?.weekdayDescriptions||[],
         openingPeriods:p.currentOpeningHours?.periods?.length?p.currentOpeningHours.periods:p.regularOpeningHours?.periods||[],
+        currentOpeningPeriods:p.currentOpeningHours?.periods||[],
+        regularOpeningPeriods:p.regularOpeningHours?.periods||[],
+        utcOffsetMinutes:p.utcOffsetMinutes??null,
+        servesBreakfast:typeof p.servesBreakfast==='boolean'?p.servesBreakfast:null,
+        servesBrunch:typeof p.servesBrunch==='boolean'?p.servesBrunch:null,
+        servesLunch:typeof p.servesLunch==='boolean'?p.servesLunch:null,
+        servesDinner:typeof p.servesDinner==='boolean'?p.servesDinner:null,
+        servesCocktails:typeof p.servesCocktails==='boolean'?p.servesCocktails:null,
         businessStatus:p.businessStatus||'',types:p.types||[],hasMusic:!!musicBadge,musicBadge,
         lat:loc.latitude??null,lng:loc.longitude??null,
         phone:p.nationalPhoneNumber||'',website:p.websiteUri||'',menuLink:p.websiteUri||'',
@@ -925,7 +933,7 @@ export default async function handler(req,res){
         return;
       }
       const plannerArea=body.plannerSearch===true&&typeof body.area==='string'?body.area.trim().slice(0,80):'';
-      const plannerGeometry=plannerArea?await geocodeArea(plannerArea):null;
+      const plannerGeometry=plannerArea?await geocodeArea(plannerAreaGeocodeQuery(plannerArea)):null;
       if(plannerArea&&!plannerGeometry){
         res.status(200).json({venues:[],nextPageToken:null,areaUnavailable:true});
         return;
