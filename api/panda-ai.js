@@ -26,6 +26,7 @@ import { googleCategoryTags } from './_google-category-tags.js';
 import { classifyIndexedFeedCategory } from './_venue-taxonomy.js';
 import { conciergeTurn, conciergeInstruction, conciergeArea, conciergeTimeWindow, conciergeVenuePage, CONCIERGE_RESULT_LIMIT } from './_panda-concierge-turn.js';
 import { venueOpenAtRequestedTime } from './_panda-dining-hours.js';
+import { filterPlannerAreaVenues, strictRequestedArea, venueMatchesStrictArea } from './_planner-area.js';
 import { createNewOpeningsFeed, buildNewOpeningSearchPrompt } from './_panda-new-openings.js';
 import {
   boundedInteger,
@@ -118,7 +119,10 @@ async function geocodeArea(area){
   if(store){
     try{
       const snap = await store.collection(GEO_COLLECTION).doc(id).get();
-      if(snap.exists){ const d = snap.data(); if(d && d.lat!=null) return {lat:d.lat, lng:d.lng}; }
+      if(snap.exists){
+        const d = snap.data();
+        if(d && d.lat!=null && d.viewport) return {lat:d.lat, lng:d.lng, viewport:d.viewport};
+      }
     }catch(e){}
   }
   try{
@@ -129,9 +133,10 @@ async function geocodeArea(area){
     const r = await fetch(url);
     if(!r.ok) return null;
     const data = await r.json();
-    const loc = data.results?.[0]?.geometry?.location;
+    const geometry = data.results?.[0]?.geometry;
+    const loc = geometry?.location;
     if(!loc) return null;
-    const out = {lat:loc.lat, lng:loc.lng};
+    const out = {lat:loc.lat, lng:loc.lng, viewport:geometry?.viewport||null};
     if(store){ try{ await store.collection(GEO_COLLECTION).doc(id).set({...out, area:clean, ts:Date.now()}); }catch(e){} }
     return out;
   }catch(e){ return null; }
@@ -483,28 +488,10 @@ async function searchVenueRing(query,lat,lng,radiusKm){
   });
   return withDistances([...merged.values()],lat,lng);
 }
-const STRICT_LOCATION_RULES={
-  chelsea:['chelsea','sw3','sw10'],
-  battersea:['battersea','sw11','sw8'],
-  mayfair:['mayfair','w1j','w1k','w1s'],
-  soho:['soho','w1d','w1f'],
-  shoreditch:['shoreditch','e1','ec2a'],
-  kensington:['kensington','w8','sw5','sw7'],
-  camden:['camden','nw1'],
-  brixton:['brixton','sw2','sw9']
-};
-function strictRequestedArea(value){
-  const text=String(value||'').toLowerCase();
-  return Object.keys(STRICT_LOCATION_RULES).find(area=>new RegExp(`\\b${area}\\b`,'i').test(text))||'';
-}
 function strictLocationResult(result,requestedArea){
   const target=strictRequestedArea(requestedArea);
   if(!target)return result;
-  const rules=STRICT_LOCATION_RULES[target];
-  const venues=(result?.venues||[]).filter(venue=>{
-    const text=[venue?.name,venue?.address,venue?.fullAddress,venue?.area].filter(Boolean).join(' ').toLowerCase();
-    return rules.some(rule=>new RegExp(`\\b${rule}\\b`,'i').test(text));
-  });
+  const venues=(result?.venues||[]).filter(venue=>venueMatchesStrictArea(venue,target));
   return {...result,venues,strictArea:target};
 }
 async function searchVenuesSmart(query,userLat,userLng,area,openNow){
@@ -937,8 +924,16 @@ export default async function handler(req,res){
           message:'Panda discovery uses verified Google venues and Panda Partner data only.'});
         return;
       }
+      const plannerArea=body.plannerSearch===true&&typeof body.area==='string'?body.area.trim().slice(0,80):'';
+      const plannerGeometry=plannerArea?await geocodeArea(plannerArea):null;
+      if(plannerArea&&!plannerGeometry){
+        res.status(200).json({venues:[],nextPageToken:null,areaUnavailable:true});
+        return;
+      }
+      const searchLat=plannerGeometry?.lat??lat;
+      const searchLng=plannerGeometry?.lng??lng;
       if(Array.isArray(body.queries)){
-        const {venues,quotaExceeded}=await searchVenueBatch(body.queries,lat,lng);
+        const {venues,quotaExceeded}=await searchVenueBatch(body.queries,searchLat,searchLng);
         if(!venues.length&&quotaExceeded){
           res.status(503).json({error:'places_quota_exhausted'});
           return;
@@ -948,12 +943,15 @@ export default async function handler(req,res){
       }
       const ringKm=Number(body.expansionRingKm);
       if(Number.isFinite(ringKm)&&ringKm>=0.1&&ringKm<=20){
-        const venues=await searchVenueRing(body.query,lat,lng,ringKm);
+        const venues=await searchVenueRing(body.query,searchLat,searchLng,ringKm);
         res.status(200).json({venues,nextPageToken:null,expansionRingKm:ringKm});
         return;
       }
-      const {venues,nextPageToken}=await searchVenues(body.query,lat,lng,body.pageToken);
-      res.status(200).json({venues,nextPageToken});
+      const result=await searchVenues(body.query,searchLat,searchLng,body.pageToken,body.openNow===true);
+      const venues=plannerArea
+        ?filterPlannerAreaVenues(result.venues,plannerArea,plannerGeometry?.viewport)
+        :result.venues;
+      res.status(200).json({venues,nextPageToken:result.nextPageToken,area:plannerArea||null});
       return;
     }
     const userText=turn.continuation ? turn.searchText : latestUserText(contents);
