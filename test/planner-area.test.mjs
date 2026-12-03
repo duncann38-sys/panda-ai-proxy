@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { filterPlannerAreaVenues, strictRequestedArea, venueInsideAreaViewport } from '../api/_planner-area.js';
+import { filterPlannerAreaVenues, plannerAreaGeocodeQuery, strictRequestedArea, venueInsideAreaViewport } from '../api/_planner-area.js';
 
 const viewport = {
   northeast: { lat: 51.53, lng: -0.12 },
   southwest: { lat: 51.49, lng: -0.16 },
 };
+const apiSource = await readFile(new URL('../api/panda-ai.js', import.meta.url), 'utf8');
 
 test('strictly keeps Chelsea, Battersea and Mayfair venues in their own areas', () => {
   const venues = [
@@ -36,4 +38,12 @@ test('unknown areas require their name when geocoding has no boundary', () => {
   ];
   assert.deepEqual(filterPlannerAreaVenues(venues, 'Sutton in Ashfield').map(venue => venue.id), ['matching']);
   assert.equal(strictRequestedArea('Mayfair, London'), 'mayfair');
+});
+
+test('known London areas are geocoded with a London qualifier', () => {
+  assert.equal(plannerAreaGeocodeQuery('Mayfair'), 'Mayfair, London, UK');
+  assert.equal(plannerAreaGeocodeQuery('Chelsea'), 'Chelsea, London, UK');
+  assert.equal(plannerAreaGeocodeQuery('Soho'), 'Soho, London, UK');
+  assert.equal(plannerAreaGeocodeQuery('Sutton in Ashfield'), 'Sutton in Ashfield');
+  assert.match(apiSource, /geocodeArea\(plannerAreaGeocodeQuery\(plannerArea\)\)/);
 });
