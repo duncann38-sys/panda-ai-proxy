@@ -12,25 +12,12 @@ async function defaultRefreshPool(...args) {
 
 const TTL = 3 * 60 * 60 * 1000;
 const roles = {
-  morning: {
-    'on-the-go': [
-      { term: 'coffee shops and cafes', role: 'coffee' },
-      { term: 'bakeries and grab-and-go breakfast', role: 'coffee' },
-      { term: 'Starbucks Pret and Black Sheep Coffee', role: 'coffee' },
-      { term: 'specialty espresso bars and coffee kiosks', role: 'coffee' },
-      { term: 'bagel croissant and breakfast sandwich counters', role: 'coffee' },
-      { term: 'juice smoothie acai and porridge bars', role: 'coffee' },
-    ],
-    'proper-brekkie': [
-      { term: 'sit-down breakfast restaurants', role: 'breakfast' },
-      { term: 'brunch restaurants and breakfast cafes', role: 'breakfast' },
-      { term: 'hotel breakfast and brunch', role: 'breakfast' },
-      { term: 'bottomless brunch and weekend brunch venues', role: 'breakfast' },
-      { term: 'all-day breakfast cafes and diners', role: 'breakfast' },
-      { term: 'pancake waffle and egg breakfast restaurants', role: 'breakfast' },
-      { term: 'healthy avocado brunch cafes', role: 'breakfast' },
-    ],
-  },
+  morning: [
+    { term: 'coffee shops cafes and espresso bars', role: 'coffee' },
+    { term: 'bakeries serving coffee and grab-and-go breakfast', role: 'coffee' },
+    { term: 'sit-down breakfast restaurants and all-day breakfast cafes', role: 'breakfast' },
+    { term: 'brunch restaurants and hotel breakfast restaurants', role: 'breakfast' },
+  ],
   lunch: [
     { term: 'restaurants serving lunch', role: 'lunch' },
     { term: 'pubs bars and wine bars for drinks after lunch', role: 'drinks' },
@@ -45,24 +32,12 @@ const roles = {
 };
 
 const wideRoles = {
-  morning: {
-    'on-the-go': [
-      { term: 'independent coffee shops and cafes', role: 'coffee' },
-      { term: 'bakery cafes and breakfast sandwiches', role: 'coffee' },
-      { term: 'hotel coffee lounges and patisseries', role: 'coffee' },
-      { term: 'independent espresso bars and coffee kiosks', role: 'coffee' },
-      { term: 'bagel shops croissant counters and breakfast sandwiches', role: 'coffee' },
-      { term: 'juice bars smoothies acai and porridge to go', role: 'coffee' },
-    ],
-    'proper-brekkie': [
-      { term: 'independent sit-down breakfast cafes', role: 'breakfast' },
-      { term: 'all-day breakfast and brunch restaurants', role: 'breakfast' },
-      { term: 'hotel restaurants serving breakfast', role: 'breakfast' },
-      { term: 'British pub breakfasts and full English breakfast', role: 'breakfast' },
-      { term: 'pancake houses waffle shops and egg cafes', role: 'breakfast' },
-      { term: 'healthy brunch cafes with avocado and porridge', role: 'breakfast' },
-    ],
-  },
+  morning: [
+    { term: 'independent coffee shops and bakery cafes', role: 'coffee' },
+    { term: 'espresso bars and coffee counters serving breakfast', role: 'coffee' },
+    { term: 'independent sit-down breakfast and brunch cafes', role: 'breakfast' },
+    { term: 'full English breakfast and hotel brunch restaurants', role: 'breakfast' },
+  ],
   lunch: [
     { term: 'independent restaurants serving lunch', role: 'lunch' },
     { term: 'local pubs wine bars and cocktail bars', role: 'drinks' },
@@ -78,8 +53,7 @@ const wideRoles = {
 
 export function plannerSearchTerms(mode, morningOption, wide = false) {
   if (mode === 'morning') {
-    const option = morningOption === 'proper-brekkie' ? 'proper-brekkie' : 'on-the-go';
-    return [...roles.morning[option], ...(wide ? wideRoles.morning[option] : [])];
+    return [...roles.morning, ...(wide ? wideRoles.morning : [])];
   }
   return [...roles[mode], ...(wide ? wideRoles[mode] : [])];
 }
@@ -99,11 +73,11 @@ export async function getPlannerPool({
   } : null;
   const requestedArea = typeof area === 'string' ? area.trim() : '';
   const searchArea = requestedArea ? plannerAreaGeocodeQuery(requestedArea) : '';
-  const option = mode === 'morning' && morningOption === 'proper-brekkie' ? 'proper-brekkie' : 'on-the-go';
-  const baseTerms = plannerSearchTerms(mode, option, false);
-  const extraTerms = wide ? plannerSearchTerms(mode, option, true).slice(baseTerms.length) : [];
+  const option = mode === 'morning' ? 'both' : 'all';
+  const baseTerms = plannerSearchTerms(mode, morningOption, false);
+  const extraTerms = wide ? plannerSearchTerms(mode, morningOption, true).slice(baseTerms.length) : [];
   const terms = [...baseTerms, ...extraTerms];
-  const key = `planner-pool-v6:${mode}:${option}:${searchArea.toLowerCase()}:${centre?.latitude}:${centre?.longitude}:${wide ? 'wide' : 'near'}`;
+  const key = `planner-pool-v7:${mode}:${option}:${searchArea.toLowerCase()}:${centre?.latitude}:${centre?.longitude}:${wide ? 'wide' : 'near'}`;
   const stored = await refreshPool(key, async () => {
     const found = new Map();
     let successfulSearches = 0;
@@ -138,7 +112,7 @@ export async function getPlannerPool({
             longitude: centre.longitude + east * deltaLongitude,
           };
           const widenedSearches = await Promise.allSettled(
-            terms.slice(mode === 'night' ? 4 : 3).map(item => collect(item, bias, '')),
+            terms.slice(baseTerms.length).map(item => collect(item, bias, '')),
           );
           failedSearches += widenedSearches.filter((result) => result.status === 'rejected').length;
         }

@@ -2,14 +2,19 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
+import { plannerSearchTerms } from '../api/_planner-directory.js';
+
 const source = await readFile(new URL('../api/_planner-directory.js', import.meta.url), 'utf8');
 
-test('Planner search targets sit-down breakfast and quick morning choices separately', () => {
-  assert.match(source, /specialty espresso bars and coffee kiosks/);
-  assert.match(source, /bagel croissant and breakfast sandwich counters/);
+test('Morning Planner searches both the quick stop and sit-down breakfast in one pool', () => {
+  const onTheGo = plannerSearchTerms('morning', 'on-the-go');
+  const properBreakfast = plannerSearchTerms('morning', 'proper-brekkie');
+  assert.deepEqual(properBreakfast, onTheGo);
+  assert.ok(onTheGo.some((item) => item.role === 'coffee'));
+  assert.ok(onTheGo.some((item) => item.role === 'breakfast'));
+  assert.match(source, /coffee shops cafes and espresso bars/);
   assert.match(source, /sit-down breakfast restaurants/);
-  assert.match(source, /all-day breakfast cafes and diners/);
-  assert.match(source, /'proper-brekkie': \[[\s\S]*?role: 'breakfast'/);
+  assert.match(source, /planner-pool-v7/);
 });
 
 test('Night Planner searches explicitly include late bars, clubs and after-midnight venues', () => {
