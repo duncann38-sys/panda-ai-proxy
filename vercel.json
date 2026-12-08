@@ -14,6 +14,18 @@
     },
     "api/new-openings-weekly.js": {
       "maxDuration": 60
+    },
+    "api/panda-plan-reminders.js": {
+      "maxDuration": 60
+    },
+    "api/panda-plan-reminders-cron.js": {
+      "maxDuration": 60
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/panda-plan-reminders-cron",
+      "schedule": "* * * * *"
+    }
+  ]
 }
