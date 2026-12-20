@@ -8,6 +8,13 @@ const GEOCODING_URL = 'https://maps.googleapis.com/maps/api/geocode/json';
 const LONDON_LOCATION_BIAS = { latitude: 51.5074, longitude: -0.1278 };
 const LONDON_BIAS_RADIUS_METERS = 50_000;
 
+function countryCodeFromComponents(components, legacy = false) {
+  if (!Array.isArray(components)) return undefined;
+  const country = components.find((component) => Array.isArray(component?.types) && component.types.includes('country'));
+  const code = legacy ? country?.short_name : country?.shortText;
+  return typeof code === 'string' && /^[A-Za-z]{2}$/.test(code) ? code.toUpperCase() : undefined;
+}
+
 function validSessionToken(value) {
   return typeof value === 'string' && SESSION_TOKEN_PATTERN.test(value) ? value : '';
 }
@@ -46,6 +53,7 @@ export function normalizePlannerLocationDetails(payload) {
     address: address.trim(),
     latitude,
     longitude,
+    ...(countryCodeFromComponents(payload?.addressComponents) ? { countryCode: countryCodeFromComponents(payload.addressComponents) } : {}),
   };
 }
 
@@ -66,6 +74,7 @@ export function normalizePlannerGeocodedLocation(payload, input) {
     address: result.formatted_address.trim(),
     latitude: Number(result.geometry.location.lat),
     longitude: Number(result.geometry.location.lng),
+    ...(countryCodeFromComponents(result.address_components, true) ? { countryCode: countryCodeFromComponents(result.address_components, true) } : {}),
   };
 }
 
@@ -80,6 +89,7 @@ export function createPlannerLocationHandler({
     if (applyGuard(req, res, { limit: true })) return;
     const query = req?.query && typeof req.query === 'object' ? req.query : {};
     const token = validSessionToken(query.sessionToken);
+    const globalSearch = query.global === '1';
     const key = apiKey();
     if (!key) {
       sendError(res, 503, 'Google location search is not configured.');
@@ -94,13 +104,13 @@ export function createPlannerLocationHandler({
         return;
       }
       const detailsUrl = new URL(`${PLACE_DETAILS_URL}/${encodeURIComponent(placeId)}`);
-      detailsUrl.searchParams.set('languageCode', 'en-GB');
+      detailsUrl.searchParams.set('languageCode', globalSearch ? 'en' : 'en-GB');
       if (token) detailsUrl.searchParams.set('sessionToken', token);
       try {
         const response = await fetchImpl(detailsUrl, {
           headers: {
             'X-Goog-Api-Key': key,
-            'X-Goog-FieldMask': 'id,displayName,formattedAddress,location',
+            'X-Goog-FieldMask': 'id,displayName,formattedAddress,location,addressComponents',
           },
           signal: AbortSignal.timeout(8_000),
         });
@@ -128,8 +138,10 @@ export function createPlannerLocationHandler({
     if (query.geocode === '1') {
       const geocodeUrl = new URL(GEOCODING_URL);
       geocodeUrl.searchParams.set('address', plannerAreaGeocodeQuery(input));
-      geocodeUrl.searchParams.set('region', 'gb');
-      geocodeUrl.searchParams.set('components', 'country:GB');
+      if (!globalSearch) {
+        geocodeUrl.searchParams.set('region', 'gb');
+        geocodeUrl.searchParams.set('components', 'country:GB');
+      }
       geocodeUrl.searchParams.set('key', key);
       try {
         const response = await fetchImpl(geocodeUrl, {
@@ -157,17 +169,18 @@ export function createPlannerLocationHandler({
 
     const body = {
       input: plannerAreaGeocodeQuery(input),
-      includedRegionCodes: ['GB'],
-      regionCode: 'GB',
-      languageCode: 'en-GB',
+      languageCode: globalSearch ? 'en' : 'en-GB',
+      ...(!globalSearch ? { includedRegionCodes: ['GB'], regionCode: 'GB' } : {}),
       ...(token ? { sessionToken: token } : {}),
     };
-    body.locationBias = {
-      circle: {
-        center: LONDON_LOCATION_BIAS,
-        radius: LONDON_BIAS_RADIUS_METERS,
-      },
-    };
+    if (!globalSearch) {
+      body.locationBias = {
+        circle: {
+          center: LONDON_LOCATION_BIAS,
+          radius: LONDON_BIAS_RADIUS_METERS,
+        },
+      };
+    }
     try {
       const response = await fetchImpl(AUTOCOMPLETE_URL, {
         method: 'POST',
