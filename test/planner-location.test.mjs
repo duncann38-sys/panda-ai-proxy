@@ -51,6 +51,15 @@ test('Google geocoding resolves typed areas to a place id and exact coordinates'
   assert.equal(normalizePlannerGeocodedLocation({ results: [] }, 'Soho'), null);
 });
 
+test('place details return the selected country code when Google provides it', () => {
+  const result = normalizePlannerLocationDetails({
+    id: 'ChIJpowerstation', displayName: { text: 'New York' }, formattedAddress: 'New York, NY, USA',
+    location: { latitude: 40.71, longitude: -74.0 },
+    addressComponents: [{ shortText: 'US', types: ['country'] }],
+  });
+  assert.equal(result?.countryCode, 'US');
+});
+
 test('place details require a valid id, address and exact coordinates', () => {
   assert.deepEqual(normalizePlannerLocationDetails({
     id: 'ChIJpowerstation',
@@ -95,6 +104,25 @@ test('autocomplete adds a GB restriction, London bias, and Google session token'
   assert.equal(res.body.suggestions[0].placeId, 'ChIJpowerstation');
 });
 
+test('global autocomplete does not force GB or London bias', async () => {
+  let request;
+  const handler = createPlannerLocationHandler({
+    applyGuard: () => false, apiKey: () => 'test-api-key',
+    fetchImpl: async (url, options) => {
+      request = { url: String(url), body: JSON.parse(options.body) };
+      return { ok: true, json: async () => ({ suggestions: [] }) };
+    },
+  });
+  const res = responseRecorder();
+  await handler({ query: { input: 'New York', global: '1' } }, res);
+  assert.equal(request.body.input, 'New York');
+  assert.equal(request.body.languageCode, 'en');
+  assert.equal(Object.hasOwn(request.body, 'includedRegionCodes'), false);
+  assert.equal(Object.hasOwn(request.body, 'regionCode'), false);
+  assert.equal(Object.hasOwn(request.body, 'locationBias'), false);
+  assert.equal(res.statusCode, 200);
+});
+
 test('typed Planner area geocoding uses London-qualified GB search and returns coordinates', async () => {
   let requestedUrl;
   const handler = createPlannerLocationHandler({
@@ -125,6 +153,28 @@ test('typed Planner area geocoding uses London-qualified GB search and returns c
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.location.latitude, 51.5102);
   assert.equal(res.body.location.longitude, -0.1477);
+});
+
+test('global geocoding resolves a US city without GB restrictions', async () => {
+  let requestedUrl;
+  const handler = createPlannerLocationHandler({
+    applyGuard: () => false, apiKey: () => 'test-api-key',
+    fetchImpl: async url => {
+      requestedUrl = new URL(String(url));
+      return { ok: true, json: async () => ({ status: 'OK', results: [{
+        place_id: 'ChIJnycplace', formatted_address: 'New York, NY, USA',
+        address_components: [{ short_name: 'US', types: ['country'] }],
+        geometry: { location: { lat: 40.71, lng: -74.0 } },
+      }] }) };
+    },
+  });
+  const res = responseRecorder();
+  await handler({ query: { input: 'New York', geocode: '1', global: '1' } }, res);
+  assert.equal(requestedUrl.searchParams.get('address'), 'New York');
+  assert.equal(requestedUrl.searchParams.has('region'), false);
+  assert.equal(requestedUrl.searchParams.has('components'), false);
+  assert.equal(res.body.location.countryCode, 'US');
+  assert.equal(res.body.location.latitude, 40.71);
 });
 
 test('place details return a selected result with coordinates', async () => {
