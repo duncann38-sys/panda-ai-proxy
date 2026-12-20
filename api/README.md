@@ -7,6 +7,13 @@ Vercel serverless proxy that powers Panda's venue discovery + Panda AI.
   - chat mode → Gemini (Vertex AI) decides via function-calling when to search venues.
 - Holds the Google credentials server-side (`GOOGLE_MAPS_API_KEY`, `GOOGLE_SERVICE_ACCOUNT`) so no keys are exposed in the app.
 
+## Panda Stays: Expedia Travel Redirect
+`POST /api/stays/search` searches Expedia room inventory for the requested dates and guest count. The endpoint returns live room totals, nightly totals, guest ratings, photos, and safe Expedia checkout links. Panda keeps the search and hotel details branded as Panda, then opens checkout in an in-app browser. Airbnb remains a separate in-app browser search because Expedia inventory does not include Airbnb.
+
+The route requires server-only Expedia partner credentials. Until both credentials are configured in Vercel, it returns `503 expedia_not_configured`; Panda shows no fabricated prices. Do not put these credentials in the mobile app, commit them, or paste them in chat. Set `EXPEDIA_EAN_ENVIRONMENT=production` only for approved production partner access; otherwise the route uses Expedia’s test host. Availability and rates are not cached and responses use `Cache-Control: private, no-store`.
+
+The route validates date ranges (1–28 nights, within one year), accepts 1–8 adults and a 1–20 km radius, limits the search to 100 property IDs and 20 offers, and hides exact addresses or coordinates when Expedia marks a property location as obfuscated. It fetches property photos/content in parallel with date-specific availability after the initial location lookup. The per-instance guard limits this endpoint to 12 searches per IP per minute.
+
 ## Cost controls and caching
 Standard Discover and Panda AI venue searches use `searchVenues()`, with a
 30-minute Firestore cache keyed by query and a fine location grid. Distances are
@@ -62,6 +69,9 @@ responses retain `error` and now include stable machine-readable codes.
 | Name | Purpose | Secret |
 |---|---|---|
 | `GOOGLE_MAPS_API_KEY` | Google Places API | yes |
+| `EXPEDIA_EAN_API_KEY` | Expedia Travel Redirect API key | yes |
+| `EXPEDIA_EAN_SHARED_SECRET` | Expedia signature secret | yes |
+| `EXPEDIA_EAN_ENVIRONMENT` *(optional)* | Set to `production` for live inventory; defaults to the Expedia test environment | no |
 | `GOOGLE_SERVICE_ACCOUNT` | Vertex AI / Gemini (JSON, one line) | yes |
 | `FIREBASE_SERVICE_ACCOUNT` | Firestore cache — same JSON used by panda-partners-api | yes |
 | `ALLOWED_ORIGIN` | CORS origin (e.g. https://duncann38-sys.github.io) | no |
