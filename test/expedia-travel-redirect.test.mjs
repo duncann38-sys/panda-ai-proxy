@@ -77,7 +77,7 @@ test('search returns live property content and the lowest safe Expedia rate', as
         address: { line_1: '1 High Street', city: 'London', postal_code: 'SW8', country_code: 'GB', obfuscation_required: false },
         ratings: { guest: { overall: '4.8', count: 240 }, property: { rating: '4', type: 'Star' } },
         location: { coordinates: { latitude: 51.47, longitude: -0.125 }, obfuscation_required: false },
-        images: [{ links: { '350px': { href: 'https://images.trvl-media.com/hotel.jpg' } } }],
+        images: Array.from({ length: 12 }, (_, index) => ({ links: { '350px': { href: 'https://images.trvl-media.com/hotel-' + index + '.jpg' } } })),
       } };
     }
     return { ok: true, status: 200, json: async () => data };
@@ -94,7 +94,9 @@ test('search returns live property content and the lowest safe Expedia rate', as
   assert.equal(result.offers[0].nightlyAmount, '120.00');
   assert.equal(result.offers[0].guestRating, 4.8);
   assert.equal(result.offers[0].ratingCount, 240);
-  assert.equal(result.offers[0].images[0], 'https://images.trvl-media.com/hotel.jpg');
+  assert.equal(result.offers[0].images.length, 10);
+  assert.equal(result.offers[0].images[0], 'https://images.trvl-media.com/hotel-0.jpg');
+  assert.equal(result.offers[0].images[9], 'https://images.trvl-media.com/hotel-9.jpg');
   assert.equal(result.offers[0].bookingUrl, 'https://www.expedia.co.uk/Hotel.h101.Hotel-Information?chkin=2026-12-05');
   assert.equal(result.offers[0].refundable, true);
   assert.equal(calls.length, 3);
@@ -136,4 +138,32 @@ test('obfuscated property addresses and image hosts are not exposed', async () =
   assert.equal(result.offers[0].fullAddress, 'London, GB');
   assert.equal(result.offers[0].latitude, 51.501);
   assert.deepEqual(result.offers[0].images, []);
+});
+
+test('search returns all matching hotel offers up to the 100-property cap', async () => {
+  const ids = Array.from({ length: 25 }, (_, index) => String(300 + index));
+  const fetchImpl = async (url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith('/properties/geography')) {
+      return { ok: true, json: async () => Object.fromEntries(ids.map(property_id => [property_id, { property_id }])) };
+    }
+    if (parsed.pathname.endsWith('/properties/availability')) {
+      return { ok: true, json: async () => ids.map(property_id => ({
+        property_id,
+        links: { web_details: { href: 'https://www.expedia.co.uk/Hotel.h' + property_id } },
+        rooms: [{ rates: [{ occupancy_pricing: { '2': { totals: { inclusive: { request_currency: { value: '150.00', currency: 'GBP' } } } } } }] }],
+      })) };
+    }
+    return { ok: true, json: async () => Object.fromEntries(ids.map(property_id => [property_id, {
+      property_id, name: 'Hotel ' + property_id, category: { name: 'Hotel' },
+      address: { city: 'London', country_code: 'GB' },
+      location: { coordinates: { latitude: 51.47, longitude: -0.12 } }, images: [],
+    }])) };
+  };
+  const result = await searchExpediaStays(validInput, {
+    env: { EXPEDIA_EAN_API_KEY: 'key', EXPEDIA_EAN_SHARED_SECRET: 'secret' },
+    fetchImpl, now: fixedNow,
+  });
+  assert.equal(result.offers.length, 25);
+  assert.equal(result.offers[0].propertyType, 'Hotel');
 });
