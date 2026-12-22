@@ -4,7 +4,7 @@ import { isIP } from 'node:net';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EARTH_RADIUS_KM = 6371;
 const MAX_PROPERTIES_PER_SEARCH = 100;
-const MAX_OFFERS = 20;
+const MAX_OFFERS = 100;
 
 export function expediaAuthorization(apiKey, sharedSecret, timestampSeconds) {
   const signature = createHash('sha512')
@@ -235,7 +235,7 @@ function imagesFor(property) {
     const uri = safePhotoUrl(links['350px'] || links['1000px'] || links['200px']);
     if (!uri || result.includes(uri)) continue;
     result.push(uri);
-    if (result.length >= 5) break;
+    if (result.length >= 10) break;
   }
   return result;
 }
